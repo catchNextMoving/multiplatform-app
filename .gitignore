@@ -12,3 +12,5 @@ keystore.properties
 **/xcuserdata/
 **/DerivedData/
 iosApp/Configuration/Local.xcconfig
+__pycache__/
+*.py[cod]
