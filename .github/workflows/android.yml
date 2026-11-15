@@ -2,7 +2,7 @@ name: Android checks
 
 on:
   push:
-    branches: [main, develop, 'feature/**', 'fix/**', 'chore/**']
+    branches: [main, develop, 'feature/**', 'fix/**', 'refactor/**', 'chore/**']
   pull_request:
   workflow_dispatch:
 
