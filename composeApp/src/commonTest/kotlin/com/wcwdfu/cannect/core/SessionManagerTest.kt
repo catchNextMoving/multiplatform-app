@@ -62,6 +62,11 @@ class SessionManagerTest {
             session.beginLogin()
             platform.authCallbacks.value = SessionManager.CALLBACK + "?code=stolen-code&state=wrong-state"
             session.message.first { it != null }
+            session.dismissMessage()
+            assertNull(session.message.value)
+            assertEquals("login", session.pendingAuthorization.value)
+            assertEquals("private-verifier", platform.store.getString("login.verifier"))
+            assertEquals("test-state", platform.store.getString("login.state"))
             assertEquals(0, calls)
             assertNull(session.user.value)
             assertFalse(session.busy.value)

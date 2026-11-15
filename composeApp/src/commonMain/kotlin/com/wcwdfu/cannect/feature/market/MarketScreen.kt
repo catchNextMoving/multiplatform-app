@@ -45,6 +45,7 @@ import kotlinx.serialization.json.contentOrNull
 
 @Composable
 fun MarketScreen(services: AppServices, target: MarketTarget? = null) {
+    val repository = remember(services.api) { MarketRepository(services.api) }
     val english = LocalLanguage.current == "en"
     val scope = rememberCoroutineScope()
     var catalog by remember { mutableStateOf<MarketCatalog?>(null) }
@@ -94,7 +95,7 @@ fun MarketScreen(services: AppServices, target: MarketTarget? = null) {
         loadingCatalog = true
         catalogError = null
         try {
-            val incoming = parseMarketCatalog(services.api.get("/api/v1/market/catalog"))
+            val incoming = repository.catalog()
             catalog = incoming
             if (selectedId == null) {
                 val initial = incoming.listings.find { it.id == incoming.defaultListingId } ?: incoming.listings.firstOrNull()
@@ -121,17 +122,8 @@ fun MarketScreen(services: AppServices, target: MarketTarget? = null) {
         loadingCandles = true
         try {
             val historical = range?.takeIf { it.startTime != null && it.endTime != null }
-            if (historical != null) require(historical.startTime!! < historical.endTime!!) { "Invalid chart range" }
-            val params = mutableMapOf("listingId" to current.id, "timeframe" to timeframe)
-            val path = if (historical != null) {
-                params["startTime"] = "${historical.startTime}"
-                params["endTime"] = "${historical.endTime}"
-                "/api/v1/market/candles"
-            } else {
-                params["limit"] = "200"
-                "/api/v1/market/candles/latest"
-            }
-            candles = parseMarketCandles(services.api.get(path, params), current.id, timeframe)
+            candles = if (historical != null) repository.range(current.id, timeframe, historical.startTime!!, historical.endTime!!)
+            else repository.latest(current.id, timeframe)
         } catch (failure: Throwable) {
             if (failure is CancellationException) throw failure
             candleError = if (english) "Could not load this chart. Check your connection and retry." else "차트를 불러오지 못했어요. 연결 상태를 확인하고 다시 시도해 주세요."
@@ -231,7 +223,7 @@ fun MarketScreen(services: AppServices, target: MarketTarget? = null) {
                     earlierJob = scope.launch {
                         loadingEarlier = true
                         try {
-                            val older = parseMarketCandles(services.api.get("/api/v1/market/candles/latest", mapOf("listingId" to currentId, "timeframe" to currentFrame, "limit" to "200", "endTime" to "${first - 1}")), currentId, currentFrame)
+                            val older = repository.latest(currentId, currentFrame, endTime = first - 1)
                             val activeKey = "$selectedId:$timeframe:${range?.startTime}:${range?.endTime}"
                             if (activeKey != currentKey) return@launch
                             val before = older.filter { it.time < first }

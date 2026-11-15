@@ -20,33 +20,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.wcwdfu.cannect.core.*
 import com.wcwdfu.cannect.core.ui.tr
+import com.wcwdfu.cannect.feature.market.MarketRepository
 import kotlinx.coroutines.CancellationException
-import kotlinx.serialization.json.*
-
-private data class Snapshot(val symbol: String, val close: String, val values: List<Double>, val timeframe: String)
 
 @Composable
 fun HomeScreen(services: AppServices, onSearch: () -> Unit, onMarket: () -> Unit, onCommunity: () -> Unit, onJournal: () -> Unit) {
     val user by services.session.user.collectAsState()
-    var snapshot by remember { mutableStateOf<Snapshot?>(null) }
+    val repository = remember(services.api) { MarketRepository(services.api) }
+    var snapshot by remember { mutableStateOf<HomeMarketSnapshot?>(null) }
     var loading by remember { mutableStateOf(true) }
     var failed by remember { mutableStateOf(false) }
     var refresh by remember { mutableIntStateOf(0) }
-    LaunchedEffect(refresh) {
+    LaunchedEffect(repository, refresh) {
         loading = true
         failed = false
-        try {
-            val catalog = services.api.get("/api/v1/market/catalog").objectOrEmpty()
-            val listingId = catalog.text("defaultListingId")
-            val listing = catalog.items("symbols").map { it.objectOrEmpty() }.firstOrNull { it.text("id") == listingId }
-            if (listing != null) {
-                val frames = listing.items("supportedTimeframes").mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
-                val frame = if ("1h" in frames) "1h" else frames.firstOrNull() ?: "1d"
-                val response = services.api.get("/api/v1/market/candles/latest", mapOf("listingId" to listingId, "timeframe" to frame, "limit" to "48")).objectOrEmpty()
-                val candles = response.items("candles").map { it.objectOrEmpty() }
-                if (candles.isNotEmpty()) snapshot = Snapshot(listing.text("symbol"), compactPrice(candles.last().text("close")), candles.map { it.number("close") }, frame)
-            }
-        } catch (error: CancellationException) { throw error } catch (_: Exception) { failed = true } finally { loading = false }
+        try { snapshot = repository.homeSnapshot() } catch (error: CancellationException) { throw error } catch (_: Exception) { failed = true } finally { loading = false }
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
         Spacer(Modifier.height(4.dp))
@@ -96,8 +84,6 @@ fun HomeScreen(services: AppServices, onSearch: () -> Unit, onMarket: () -> Unit
         Spacer(Modifier.height(12.dp))
     }
 }
-
-internal fun compactPrice(value: String): String = if ('.' in value && !value.contains('e', ignoreCase = true)) value.trimEnd('0').trimEnd('.') else value
 
 @Composable
 private fun FeatureCard(title: String, description: String, onClick: () -> Unit, modifier: Modifier) {

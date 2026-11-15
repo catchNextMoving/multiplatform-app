@@ -11,6 +11,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -276,7 +278,8 @@ private fun ConnectDialog(onDismiss: () -> Unit, onConnect: (String, String) -> 
                 OutlinedTextField(value = key, onValueChange = { key = it.trim().take(512) }, label = { Text("API key") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
                 OutlinedTextField(value = secret, onValueChange = { secret = it.trim().take(512) }, label = { Text("API secret") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = confirmed, onCheckedChange = { confirmed = it })
+                    val permissionLabel = tr("읽기 전용 권한 확인", "Verify read-only permissions")
+                    Checkbox(checked = confirmed, onCheckedChange = { confirmed = it }, modifier = Modifier.semantics { contentDescription = permissionLabel })
                     Text(tr("읽기 전용 권한을 확인했습니다.", "I have verified read-only permissions."), modifier = Modifier.clickable { confirmed = !confirmed })
                 }
             }

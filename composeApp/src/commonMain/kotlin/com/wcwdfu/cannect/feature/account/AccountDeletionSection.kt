@@ -6,6 +6,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.wcwdfu.cannect.core.AccountDeletionError
@@ -60,7 +62,7 @@ internal fun AccountDeletionSection(services: AppServices, enabled: Boolean) {
         }
         failure?.let { error ->
             Text(deletionErrorText(error), color = MaterialTheme.colorScheme.error)
-            TextButton(onClick = { services.session.deletionError.value = null }) { Text(tr("안내 닫기", "Dismiss")) }
+            TextButton(onClick = { services.session.dismissDeletionError() }) { Text(tr("안내 닫기", "Dismiss")) }
         }
         TextButton(onClick = { supportFailed = !services.platform.openUrl("mailto:support@catchnexttrading.com?subject=Account%20deletion%20support") }) { Text(tr("삭제 관련 고객지원", "Contact deletion support")) }
         if (supportFailed) Text("support@catchnexttrading.com", style = MaterialTheme.typography.bodySmall)
@@ -98,7 +100,8 @@ private fun DeleteAccountConfirmation(onDismiss: () -> Unit, onConfirm: () -> Un
                 TextButton(onClick = onPrivacy) { Text(tr("개인정보처리방침 확인 ↗", "Read the privacy policy ↗")) }
                 OutlinedTextField(value = text, onValueChange = { text = it.take(32) }, label = { Text("DELETE_MY_ACCOUNT") }, supportingText = { Text(tr("위 문구를 정확히 입력해 주세요.", "Type the exact phrase above.")) }, singleLine = true)
                 Row {
-                    Checkbox(checked = checked, onCheckedChange = { checked = it })
+                    val confirmationLabel = tr("현재 로그인한 계정의 삭제 요청 확인", "Confirm deletion of the currently signed-in account")
+                    Checkbox(checked = checked, onCheckedChange = { checked = it }, modifier = Modifier.semantics { contentDescription = confirmationLabel })
                     Text(tr("현재 로그인한 계정의 삭제 요청임을 확인했습니다.", "I confirm this request is for my currently signed-in account."), modifier = Modifier.padding(top = 10.dp))
                 }
             }

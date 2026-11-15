@@ -7,6 +7,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.wcwdfu.cannect.core.ui.tr
@@ -95,7 +97,8 @@ internal fun JournalDetailScreen(repository: JournalRepository, id: Long, onBack
                     Text(tr("내 거래 관리", "Organize this trade"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(tr("중요 거래", "Important trade"))
-                        Switch(checked = episode.important, enabled = !busy && !loading, onCheckedChange = { value -> perform { repository.state(id, important = value); refresh++ } })
+                        val importantLabel = tr("중요 거래", "Important trade")
+                        Switch(checked = episode.important, enabled = !busy && !loading, modifier = Modifier.semantics { contentDescription = importantLabel }, onCheckedChange = { value -> perform { repository.state(id, important = value); refresh++ } })
                     }
                     Text(tr("중요 거래는 별도로 모아볼 수 있습니다.", "Filter your trade list to revisit important trades."), style = MaterialTheme.typography.bodySmall)
                     OutlinedButton(onClick = { confirmHidden = true }, enabled = !busy && !loading) { Text(if (episode.hidden) tr("숨김 해제", "Unhide trade") else tr("거래 숨기기", "Hide trade")) }

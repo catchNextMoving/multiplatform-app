@@ -68,7 +68,7 @@ fun App(services: AppServices) {
             LaunchedEffect(sessionMessage) {
                 sessionMessage?.let {
                     snackbar.showSnackbar(it)
-                    services.session.message.value = null
+                    services.session.dismissMessage()
                 }
             }
             AppBackHandler(!account && tab != 0) { navigation.navigate { tab = 0 } }
