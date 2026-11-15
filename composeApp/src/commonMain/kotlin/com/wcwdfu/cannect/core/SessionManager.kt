@@ -5,6 +5,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -25,24 +26,29 @@ class SessionManager(
     private val scope: CoroutineScope,
 ) {
     private val mutableUser = MutableStateFlow<AuthUser?>(null)
-    val user: StateFlow<AuthUser?> = mutableUser
-    val busy = MutableStateFlow(false)
-    val message = MutableStateFlow<String?>(null)
+    val user: StateFlow<AuthUser?> = mutableUser.asStateFlow()
+    private val mutableBusy = MutableStateFlow(false)
+    val busy: StateFlow<Boolean> = mutableBusy.asStateFlow()
+    private val mutableMessage = MutableStateFlow<String?>(null)
+    val message: StateFlow<String?> = mutableMessage.asStateFlow()
     private val authMutex = Mutex()
     private val deletionStatusMutex = Mutex()
     private var deletionReceipt = platform.store.getString(DELETION_RECEIPT_KEY)?.takeIf { RECEIPT_PATTERN.matches(it) }
     private val mutableDeletion = MutableStateFlow(deletionReceipt?.let { AccountDeletionState(AccountDeletionPhase.PENDING) })
-    val accountDeletion: StateFlow<AccountDeletionState?> = mutableDeletion
-    val deletionError = MutableStateFlow<AccountDeletionError?>(null)
-    val checkingDeletion = MutableStateFlow(false)
-    val pendingAuthorization = MutableStateFlow(platform.store.getString("login.purpose"))
+    val accountDeletion: StateFlow<AccountDeletionState?> = mutableDeletion.asStateFlow()
+    private val mutableDeletionError = MutableStateFlow<AccountDeletionError?>(null)
+    val deletionError: StateFlow<AccountDeletionError?> = mutableDeletionError.asStateFlow()
+    private val mutableCheckingDeletion = MutableStateFlow(false)
+    val checkingDeletion: StateFlow<Boolean> = mutableCheckingDeletion.asStateFlow()
+    private val mutablePendingAuthorization = MutableStateFlow<String?>(platform.store.getString("login.purpose"))
+    val pendingAuthorization: StateFlow<String?> = mutablePendingAuthorization.asStateFlow()
 
     init {
         scope.launch {
             api.sessionExpired.collect { expiredGeneration ->
                 authMutex.withLock {
                     if (expiredGeneration == api.sessionGeneration) {
-                        if (mutableUser.value != null) message.value = "로그인이 만료됐습니다. 다시 로그인해 주세요."
+                        if (mutableUser.value != null) mutableMessage.value = "로그인이 만료됐습니다. 다시 로그인해 주세요."
                         mutableUser.value = null
                         api.clearSession()
                     }
@@ -74,7 +80,7 @@ class SessionManager(
     fun beginLogin() {
         if (busy.value) return
         if (mutableDeletion.value != null) {
-            message.value = "계정 삭제 처리 상태를 확인한 후 접수증을 기기에서 지워 주세요."
+            mutableMessage.value = "계정 삭제 처리 상태를 확인한 후 접수증을 기기에서 지워 주세요."
             return
         }
         beginAuthorization("login")
@@ -84,11 +90,11 @@ class SessionManager(
         if (busy.value || confirmation != "DELETE_MY_ACCOUNT") return false
         val current = mutableUser.value
         if (current?.accountId == null) {
-            deletionError.value = AccountDeletionError(401, "ACCOUNT_SESSION_INVALID", null)
+            mutableDeletionError.value = AccountDeletionError(401, "ACCOUNT_SESSION_INVALID", null)
             return false
         }
         if (deletionReceipt != null) return false
-        deletionError.value = null
+        mutableDeletionError.value = null
         return beginAuthorization("account_deletion", current.accountId)
     }
 
@@ -100,7 +106,7 @@ class SessionManager(
             platform.store.putString("login.startedAt", nowMillis().toString())
             platform.store.putString("login.purpose", purpose)
             platform.store.putString("login.accountId", accountId)
-            pendingAuthorization.value = purpose
+            mutablePendingAuthorization.value = purpose
             val url = URLBuilder(config.baseUrl.trimEnd('/') + "/api/v1/auth/mobile/authorize").apply {
                 parameters.append("redirect_uri", CALLBACK)
                 parameters.append("state", proof.state)
@@ -112,7 +118,7 @@ class SessionManager(
             return true
         } catch (_: Exception) {
             clearPendingLogin()
-            message.value = "로그인을 시작하지 못했습니다. 브라우저가 설치돼 있는지 확인해 주세요."
+            mutableMessage.value = "로그인을 시작하지 못했습니다. 브라우저가 설치돼 있는지 확인해 주세요."
             return false
         }
     }
@@ -127,62 +133,30 @@ class SessionManager(
         val started = platform.store.getString("login.startedAt")?.toLongOrNull() ?: return@withLock
         val purpose = platform.store.getString("login.purpose") ?: "login"
         if (parsed.parameters["state"] != state) {
-            message.value = "로그인 요청을 확인하지 못했습니다. 앱에서 다시 로그인해 주세요."
+            mutableMessage.value = "로그인 요청을 확인하지 못했습니다. 앱에서 다시 로그인해 주세요."
             return@withLock
         }
         if (nowMillis() - started !in 0..600_000) {
             clearPendingLogin()
-            message.value = "로그인 요청 시간이 지났습니다. 다시 시도해 주세요."
+            mutableMessage.value = "로그인 요청 시간이 지났습니다. 다시 시도해 주세요."
             return@withLock
         }
         val code = parsed.parameters["code"]
         if (parsed.parameters["error"] != null || code.isNullOrBlank()) {
             clearPendingLogin()
-            message.value = "로그인이 완료되지 않았습니다. 다시 시도할 수 있습니다."
+            mutableMessage.value = "로그인이 완료되지 않았습니다. 다시 시도할 수 있습니다."
             return@withLock
         }
-        busy.value = true
+        mutableBusy.value = true
         var deletionSubmitted = false
         try {
             if (purpose == "account_deletion") {
-                val expectedAccountId = platform.store.getString("login.accountId")
-                val current = mutableUser.value ?: refreshProfile()
-                if (expectedAccountId == null || current?.accountId != expectedAccountId) throw ApiException(401, "ACCOUNT_SESSION_CHANGED", "삭제를 요청한 계정과 현재 계정이 다릅니다.")
-                api.refreshCsrf()
+                prepareAccountDeletion()
                 deletionSubmitted = true
-                val accepted = api.delete("/api/v1/auth/me", buildJsonObject {
-                    put("confirmation", "DELETE_MY_ACCOUNT")
-                    put("code", code)
-                    put("codeVerifier", verifier)
-                    put("redirectUri", CALLBACK)
-                    put("state", state)
-                }).objectOrEmpty()
-                withContext(NonCancellable) {
-                    val receipt = accepted.optionalText("receipt")?.takeIf { RECEIPT_PATTERN.matches(it) }
-                    if (accepted.text("status") == "PENDING" && receipt != null) {
-                        deletionReceipt = receipt
-                        mutableDeletion.value = AccountDeletionState(AccountDeletionPhase.PENDING)
-                        try { platform.store.putString(DELETION_RECEIPT_KEY, receipt) } catch (_: Exception) {
-                            mutableDeletion.value = AccountDeletionState(AccountDeletionPhase.PENDING, "ACCOUNT_DELETION_RECEIPT_STORAGE_FAILED")
-                        }
-                    } else mutableDeletion.value = AccountDeletionState(AccountDeletionPhase.UNCONFIRMED, "ACCOUNT_DELETION_INVALID_RESPONSE")
-                    mutableUser.value = null
-                    api.clearSession()
-                }
-            } else if (purpose == "login") {
-                api.clearSession()
-                mutableUser.value = null
-                api.refreshCsrf()
-                api.post("/api/v1/auth/mobile/exchange", buildJsonObject {
-                    put("code", code)
-                    put("codeVerifier", verifier)
-                    put("redirectUri", CALLBACK)
-                    put("state", state)
-                })
-                api.refreshCsrf()
-                refreshProfile()
-            } else throw ApiException(0, "INVALID_AUTH_PURPOSE", "인증 요청을 다시 시작해 주세요.")
-            message.value = null
+                submitAccountDeletion(code, verifier, state)
+            } else if (purpose == "login") exchangeLogin(code, verifier, state)
+            else throw ApiException(0, "INVALID_AUTH_PURPOSE", "인증 요청을 다시 시작해 주세요.")
+            mutableMessage.value = null
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -193,12 +167,54 @@ class SessionManager(
                     mutableUser.value = null
                     api.clearSession()
                 }
-                deletionError.value = AccountDeletionError(status, (error as? ApiException)?.code, error.message)
-            } else message.value = error.message ?: "로그인을 완료하지 못했습니다. 다시 시도해 주세요."
+                mutableDeletionError.value = AccountDeletionError(status, (error as? ApiException)?.code, error.message)
+            } else mutableMessage.value = error.message ?: "로그인을 완료하지 못했습니다. 다시 시도해 주세요."
         } finally {
-            busy.value = false
+            mutableBusy.value = false
             clearPendingLogin()
         }
+    }
+
+    private suspend fun exchangeLogin(code: String, verifier: String, state: String) {
+        api.clearSession()
+        mutableUser.value = null
+        api.refreshCsrf()
+        api.post("/api/v1/auth/mobile/exchange", authorizationBody(code, verifier, state))
+        api.refreshCsrf()
+        refreshProfile()
+    }
+
+    private suspend fun prepareAccountDeletion() {
+        val expectedAccountId = platform.store.getString("login.accountId")
+        val current = mutableUser.value ?: refreshProfile()
+        if (expectedAccountId == null || current?.accountId != expectedAccountId) throw ApiException(401, "ACCOUNT_SESSION_CHANGED", "삭제를 요청한 계정과 현재 계정이 다릅니다.")
+        api.refreshCsrf()
+    }
+
+    private suspend fun submitAccountDeletion(code: String, verifier: String, state: String) {
+        val accepted = api.delete("/api/v1/auth/me", authorizationBody(code, verifier, state, "DELETE_MY_ACCOUNT")).objectOrEmpty()
+        acceptDeletionReceipt(accepted)
+    }
+
+    private suspend fun acceptDeletionReceipt(accepted: JsonObject) = withContext(NonCancellable) {
+        val receipt = accepted.optionalText("receipt")?.takeIf { RECEIPT_PATTERN.matches(it) }
+        if (accepted.text("status") == "PENDING" && receipt != null) {
+            deletionReceipt = receipt
+            mutableDeletion.value = AccountDeletionState(AccountDeletionPhase.PENDING)
+            try { platform.store.putString(DELETION_RECEIPT_KEY, receipt) } catch (_: Exception) {
+                mutableDeletion.value = AccountDeletionState(AccountDeletionPhase.PENDING, "ACCOUNT_DELETION_RECEIPT_STORAGE_FAILED")
+            }
+        } else mutableDeletion.value = AccountDeletionState(AccountDeletionPhase.UNCONFIRMED, "ACCOUNT_DELETION_INVALID_RESPONSE")
+        mutableUser.value = null
+        api.clearSession()
+    }
+
+    private fun authorizationBody(code: String, verifier: String, state: String, confirmation: String? = null): JsonObject = buildJsonObject {
+        if (confirmation != null) put("confirmation", confirmation)
+        put("code", code)
+        put("codeVerifier", verifier)
+        put("redirectUri", CALLBACK)
+        put("state", state)
     }
 
     suspend fun updateProfile(nickname: String, phoneNumber: String?): AuthUser = authMutex.withLock {
@@ -221,7 +237,7 @@ class SessionManager(
 
     suspend fun refreshAccountDeletionStatus() = deletionStatusMutex.withLock {
         val receipt = deletionReceipt ?: return@withLock
-        checkingDeletion.value = true
+        mutableCheckingDeletion.value = true
         try {
             val response = api.accountDeletionStatus(receipt).objectOrEmpty()
             val phase = when (response.text("status")) {
@@ -232,15 +248,18 @@ class SessionManager(
             if (deletionReceipt == receipt) mutableDeletion.value = AccountDeletionState(phase)
         } catch (error: CancellationException) { throw error } catch (error: Exception) {
             if (deletionReceipt == receipt) mutableDeletion.value = (mutableDeletion.value ?: AccountDeletionState(AccountDeletionPhase.PENDING)).copy(errorCode = (error as? ApiException)?.code ?: "NETWORK_ERROR")
-        } finally { checkingDeletion.value = false }
+        } finally { mutableCheckingDeletion.value = false }
     }
 
     suspend fun forgetAccountDeletionReceipt() = authMutex.withLock {
         deletionReceipt = null
         platform.store.putString(DELETION_RECEIPT_KEY, null)
         mutableDeletion.value = null
-        deletionError.value = null
+        mutableDeletionError.value = null
     }
+
+    fun dismissMessage() { mutableMessage.value = null }
+    fun dismissDeletionError() { mutableDeletionError.value = null }
 
     fun cancelPendingAuthorization() { if (!busy.value) clearPendingLogin() }
 
@@ -250,7 +269,7 @@ class SessionManager(
         platform.store.putString("login.startedAt", null)
         platform.store.putString("login.purpose", null)
         platform.store.putString("login.accountId", null)
-        pendingAuthorization.value = null
+        mutablePendingAuthorization.value = null
     }
 
     private fun parseUser(value: JsonElement): AuthUser {

@@ -42,7 +42,6 @@ import androidx.compose.ui.unit.dp
 import com.wcwdfu.cannect.core.ApiException
 import com.wcwdfu.cannect.core.AppServices
 import com.wcwdfu.cannect.core.SelectedImage
-import com.wcwdfu.cannect.core.UploadPart
 import com.wcwdfu.cannect.core.decodeSelectedImage
 import com.wcwdfu.cannect.core.ui.LocalLanguage
 import com.wcwdfu.cannect.core.ui.tr
@@ -52,12 +51,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import kotlin.math.roundToInt
 
 @Composable
 fun SearchScreen(services: AppServices, onLogin: () -> Unit, onOpenMarket: (String, String, Long?, Long?) -> Unit) {
+    val repository = remember(services.api) { SearchRepository(services.api) }
     val user by services.session.user.collectAsState()
     val authenticated = user != null
     val sessionIdentity = user?.let { "account:${it.accountId ?: it.email}" } ?: "guest"
@@ -114,18 +112,10 @@ fun SearchScreen(services: AppServices, onLogin: () -> Unit, onOpenMarket: (Stri
         loadingHistory = true
         historyError = null
         try {
-            val query = mapOf("limit" to "40") + if (append) nextThreadsCursor.orEmpty() else emptyMap()
-            val response = services.api.get("/api/v1/chat/threads", query).objectValue() ?: error("Invalid thread response")
+            val page = repository.threads(if (append) nextThreadsCursor else null)
             if (services.session.user.value != account) return
-            val incoming = response.items("threads").mapNotNull { value ->
-                val item = value.objectValue() ?: return@mapNotNull null
-                val id = item.number("id") ?: return@mapNotNull null
-                SearchThread(id, item.text("title") ?: "차트 검색", item.text("lastMessagePreview").orEmpty(), (item.number("messageCount") ?: 0).toInt())
-            }
-            threads = if (append) (threads + incoming).distinctBy { it.id } else incoming
-            val lastTime = response.number("nextBeforeLastMessageAt")
-            val lastId = response.number("nextBeforeThreadId")
-            nextThreadsCursor = if (lastTime != null && lastId != null) mapOf("beforeLastMessageAt" to "$lastTime", "beforeThreadId" to "$lastId") else null
+            threads = if (append) (threads + page.threads).distinctBy { it.id } else page.threads
+            nextThreadsCursor = page.nextCursor
         } catch (failure: Throwable) {
             if (failure is CancellationException) throw failure
             historyError = searchErrorMessage(failure, english)
@@ -147,7 +137,7 @@ fun SearchScreen(services: AppServices, onLogin: () -> Unit, onOpenMarket: (Stri
         prompt = ""
         submittedSearchPending = false
         if (authenticated) loadThreads()
-        else try { guestLimits = services.api.get("/api/v1/public/chart-search/session").objectValue() } catch (failure: Throwable) { presentError(failure) }
+        else try { guestLimits = repository.guestSession() } catch (failure: Throwable) { presentError(failure) }
     }
 
     LaunchedEffect(cooldown) {
@@ -163,20 +153,18 @@ fun SearchScreen(services: AppServices, onLogin: () -> Unit, onOpenMarket: (Stri
         loadingMessages = true
         pollPaused = false
         try {
-            val page = services.api.get("/api/v1/chat/threads/$threadId/messages", mapOf("limit" to "50")).objectValue() ?: error("Invalid message response")
-            messages = page.items("messages").mapNotNull(::parseSearchMessage).sortedBy { it.id }
+            val page = repository.messages(threadId)
+            messages = page.messages
             submittedSearchPending = false
-            nextMessageCursor = page.number("nextBeforeMessageId")
+            nextMessageCursor = page.nextCursor
             loadingMessages = false
             var polls = 0
             while (messages.any { it.inProgress } && polls < 120) {
                 delay(3_000)
                 for (message in messages.filter { it.inProgress }) {
                     val requestId = message.requestId ?: continue
-                    val state = services.api.get("/api/v1/chart-search/requests/$requestId").objectValue() ?: continue
-                    if (state.number("threadId") != threadId || state.number("requestId") != requestId) continue
-                    val payload = state["assistantContentJson"].objectValue() ?: continue
-                    messages = messages.map { if (it.id == state.number("assistantMessageId")) it.copy(payload = payload) else it }
+                    val state = repository.requestStatus(requestId) ?: continue
+                    messages = applySearchRequestStatus(messages, threadId, requestId, state)
                 }
                 polls++
             }
@@ -302,7 +290,7 @@ fun SearchScreen(services: AppServices, onLogin: () -> Unit, onOpenMarket: (Stri
                         try {
                             if (!authenticated) {
                                 guestPayload = null
-                                val session = services.api.get("/api/v1/public/chart-search/session").objectValue() ?: error("Invalid guest session")
+                                val session = repository.guestSession()
                                 if (services.session.user.value != account) return@launch
                                 guestLimits = session
                                 val validation = imageValidationError(selected.mimeType, selected.bytes.size, selected.width, selected.height, session.number("maxImageBytes") ?: 8_388_608, session.number("maxPixelCount") ?: 16_000_000)
@@ -310,19 +298,13 @@ fun SearchScreen(services: AppServices, onLogin: () -> Unit, onOpenMarket: (Stri
                                     error = if (english) "The image exceeds this server's limits. Choose a smaller PNG or JPG image." else validation
                                     return@launch
                                 }
-                                val response = services.api.multipart("/api/v1/public/chart-search", files = listOf(UploadPart("image", selected.name, selected.mimeType, selected.bytes))).objectValue() ?: error("Invalid search response")
+                                val response = repository.searchGuest(selected)
                                 if (services.session.user.value != account) return@launch
                                 check(isValidGuestResponse(response)) { "Invalid guest search response" }
                                 guestPayload = response
                             } else {
                                 val threadId = selectedThread
-                                val fields = buildMap {
-                                    if (prompt.isNotBlank()) put("content", prompt.trim())
-                                    if (threadId == null) put("title", prompt.trim().ifBlank { selected.name }.take(100))
-                                    put("contentJson", searchOptions(sameSymbol, sameTimeframe).toString())
-                                }
-                                val path = if (threadId == null) "/api/v1/chat/threads" else "/api/v1/chat/threads/$threadId/messages"
-                                val response = services.api.multipart(path, fields, listOf(UploadPart("images", selected.name, selected.mimeType, selected.bytes)), setOf("contentJson")).objectValue() ?: error("Invalid search response")
+                                val response = repository.searchMember(threadId, selected, prompt, sameSymbol, sameTimeframe)
                                 if (services.session.user.value != account) return@launch
                                 submittedSearchPending = true
                                 selectedThread = threadId ?: response.number("id") ?: error("Missing thread id")
@@ -353,10 +335,10 @@ fun SearchScreen(services: AppServices, onLogin: () -> Unit, onOpenMarket: (Stri
                 val cursor = nextMessageCursor ?: return@OutlinedButton
                 scope.launch {
                     try {
-                        val page = services.api.get("/api/v1/chat/threads/$id/messages", mapOf("limit" to "50", "beforeMessageId" to "$cursor")).objectValue() ?: return@launch
+                        val page = repository.messages(id, cursor)
                         if (selectedThread == id) {
-                            messages = (page.items("messages").mapNotNull(::parseSearchMessage) + messages).distinctBy { it.id }.sortedBy { it.id }
-                            nextMessageCursor = page.number("nextBeforeMessageId")
+                            messages = prependSearchMessages(page.messages, messages)
+                            nextMessageCursor = page.nextCursor
                         }
                     } catch (failure: Throwable) { presentError(failure) }
                 }
@@ -385,7 +367,7 @@ fun SearchScreen(services: AppServices, onLogin: () -> Unit, onOpenMarket: (Stri
                 scope.launch {
                     dialogBusy = true
                     try {
-                        services.api.patch("/api/v1/chat/threads/${thread.id}", buildJsonObject { put("title", renameText.trim()) })
+                        repository.renameThread(thread.id, renameText)
                         renameThread = null
                         loadThreads()
                     } catch (failure: Throwable) {
@@ -407,7 +389,7 @@ fun SearchScreen(services: AppServices, onLogin: () -> Unit, onOpenMarket: (Stri
                 scope.launch {
                     dialogBusy = true
                     try {
-                        services.api.delete("/api/v1/chat/threads/${thread.id}")
+                        repository.deleteThread(thread.id)
                         if (selectedThread == thread.id) {
                             selectedThread = null
                             messages = emptyList()

@@ -9,6 +9,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -54,7 +56,7 @@ fun AccountScreen(services: AppServices, onBack: () -> Unit) {
         sessionMessage?.let { message -> item {
             AccountCard {
                 Text(if (language == "ko") message else tr("계정 작업을 완료하지 못했습니다. 다시 시도해 주세요.", "The account action could not be completed. Please try again."), color = MaterialTheme.colorScheme.error)
-                TextButton(onClick = { services.session.message.value = null }) { Text(tr("닫기", "Dismiss")) }
+                TextButton(onClick = { services.session.dismissMessage() }) { Text(tr("닫기", "Dismiss")) }
             }
         } }
         if (logoutFailed) item {
@@ -70,7 +72,7 @@ fun AccountScreen(services: AppServices, onBack: () -> Unit) {
                 if (current == null) {
                     Text(tr("캐넥트와 다음 기회를 발견하세요", "Find your next opportunity with Cannect"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     Text(tr("로그인하면 거래 기록을 관리하고 커뮤니티에 참여할 수 있습니다.", "Sign in to manage your trading journal and join the community."))
-                    Button(onClick = { services.session.message.value = null; services.session.beginLogin() }, enabled = !busy && deletion == null, modifier = Modifier.fillMaxWidth()) { Text(tr("Google로 계속하기", "Continue with Google")) }
+                    Button(onClick = { services.session.dismissMessage(); services.session.beginLogin() }, enabled = !busy && deletion == null, modifier = Modifier.fillMaxWidth()) { Text(tr("Google로 계속하기", "Continue with Google")) }
                     Text(tr("Google 로그인은 기기의 브라우저에서 안전하게 진행됩니다.", "Google sign-in opens in your device's browser."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
                     Text(current.nickname?.takeIf(String::isNotBlank) ?: current.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
@@ -89,7 +91,8 @@ fun AccountScreen(services: AppServices, onBack: () -> Unit) {
                         Text(tr("다크 모드", "Dark mode"), fontWeight = FontWeight.Medium)
                         Text(tr("어두운 화면으로 편안하게", "A darker canvas for your charts"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Switch(checked = dark, onCheckedChange = services::setDarkTheme)
+                    val themeLabel = tr("다크 모드", "Dark mode")
+                    Switch(checked = dark, onCheckedChange = services::setDarkTheme, modifier = Modifier.semantics { contentDescription = themeLabel })
                 }
                 HorizontalDivider()
                 Text(tr("언어", "Language"), fontWeight = FontWeight.Medium)

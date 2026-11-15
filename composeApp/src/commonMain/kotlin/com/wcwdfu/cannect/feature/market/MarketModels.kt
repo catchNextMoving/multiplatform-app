@@ -15,7 +15,7 @@ data class MarketTarget(val listingId: String, val timeframe: String, val startT
 
 internal data class MarketListing(val id: String, val symbol: String, val displayName: String, val exchange: String, val currency: String?, val status: String, val timeframes: List<String>)
 internal data class MarketCatalog(val defaultListingId: String?, val listings: List<MarketListing>)
-internal data class MarketCandle(val time: Long, val open: Double, val high: Double, val low: Double, val close: Double, val volume: Double)
+internal data class MarketCandle(val time: Long, val open: Double, val high: Double, val low: Double, val close: Double, val volume: Double, val sourceClose: String? = null)
 internal data class CandleWindow(val start: Int, val count: Int)
 
 private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
@@ -50,7 +50,7 @@ internal fun parseMarketCandles(value: JsonElement, listingId: String, timeframe
         val close = candle.decimal("close") ?: return@mapNotNull null
         val volume = candle.decimal("volume") ?: return@mapNotNull null
         if (high < low || open !in low..high || close !in low..high || volume < 0) return@mapNotNull null
-        MarketCandle(time, open, high, low, close, volume)
+        MarketCandle(time, open, high, low, close, volume, sourceClose = candle.string("close"))
     }
     return mergeMarketCandles(emptyList(), candles)
 }
