@@ -10,6 +10,7 @@ import io.ktor.http.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.*
@@ -24,7 +25,8 @@ class ApiClient(private val config: ApiConfig, store: KeyValueStore, client: Htt
     private val generation = MutableStateFlow(0L)
     private val closed = MutableStateFlow(false)
     internal val sessionGeneration: Long get() = generation.value
-    val sessionExpired = MutableSharedFlow<Long>(extraBufferCapacity = 1)
+    private val mutableSessionExpired = MutableSharedFlow<Long>(extraBufferCapacity = 1)
+    val sessionExpired = mutableSessionExpired.asSharedFlow()
     private val baseHttp = client ?: platformHttpClient()
     private val ownsBaseHttp = client == null
     private val http = baseHttp.config {
@@ -169,7 +171,7 @@ class ApiClient(private val config: ApiConfig, store: KeyValueStore, client: Htt
         }
         val value = if (text.isBlank()) JsonNull else runCatching { AppJson.parseToJsonElement(text) }.getOrNull()
         if (response.status.value !in 200..299) {
-            if (response.status.value == 401) sessionExpired.tryEmit(requestGeneration)
+            if (response.status.value == 401) mutableSessionExpired.tryEmit(requestGeneration)
             val error = value?.objectOrEmpty()
             val retryAfter = response.headers[HttpHeaders.RetryAfter]?.toLongOrNull()?.coerceIn(0, 86_400)
             val details = if (retryAfter != null) buildJsonObject {
