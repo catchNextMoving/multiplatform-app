@@ -81,7 +81,7 @@ git config --local credential.https://github.com.username Wcwdfu
 git config --local credential.https://github.com.useHttpPath true
 ```
 
-원격 저장소는 [catchNextMoving/cannect-app](https://github.com/catchNextMoving/cannect-app)이며 비공개로 관리합니다. 조직 소유 저장소에 개인 `Wcwdfu` 계정으로 접근합니다.
+원격 저장소는 [catchNextMoving/multiplatform-app](https://github.com/catchNextMoving/multiplatform-app)이며 비공개로 관리합니다. 조직 소유 저장소에 개인 `Wcwdfu` 계정으로 접근합니다.
 
 ## 참고 및 라이선스
 
