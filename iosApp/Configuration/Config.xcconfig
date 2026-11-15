@@ -1,0 +1,5 @@
+APP_NAME = Cannect
+BUNDLE_ID = com.wcwdfu.cannect
+TEAM_ID =
+// Personal signing settings belong in the ignored Local.xcconfig file.
+#include? "Local.xcconfig"
