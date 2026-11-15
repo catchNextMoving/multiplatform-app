@@ -121,7 +121,7 @@ python .\tools\run_android_smoke.py --serial emulator-5554 --fixture-apk .\andro
 
 백엔드 통합 브랜치에는 `feature/mobile-session-auth`의 `e430ca6`과 `feature/community-moderation`의 `1cb5785`에 해당하는 변경이 이미 포함되어 있습니다. 중복 cherry-pick하지 않습니다. 각 worktree는 해당 저장소의 `build/worktrees/` 아래에 있습니다. 기존 작업 브랜치와 미커밋 변경은 유지했습니다.
 
-백엔드의 `DOCS/ko/auth/front/MOBILE_AUTH_INTEGRATION_ko.md`와 `ACCOUNT_DELETION_ko.md`를 배포 계약으로 확인합니다. 기존 스키마 이력을 확인한 후 V54 신고·차단과 V55 계정 삭제 마이그레이션을 순서대로 적용해야 합니다. 모바일 인증은 `APP_MOBILE_AUTH_ENABLED=true`, `APP_MOBILE_AUTH_ALLOWED_REDIRECT_URIS=com.wcwdfu.cannect://auth/callback` 설정이 필요하며, 삭제 접수는 `APP_ACCOUNT_DELETION_ENABLED=true`로 별도 활성화합니다. 기존 형식의 세션은 재로그인이 필요합니다.
+백엔드의 `DOCS/ko/auth/front/MOBILE_AUTH_INTEGRATION_ko.md`와 `ACCOUNT_DELETION_ko.md`를 배포 계약으로 확인합니다. 기존 스키마 이력을 확인한 후 V54 신고·차단과 V55 계정 삭제 마이그레이션을 순서대로 적용해야 합니다. 원본 백엔드 작업 공간의 미커밋 `V53__add_trading_journal_read_aggregates.sql` 및 관련 마이그레이션 검증 작업은 보존했으며 모바일 지원 통합 브랜치에 포함하지 않았으므로, 배포 준비 시 해당 작업의 반영 여부와 스키마 순서도 함께 확인해야 합니다. 모바일 인증은 `APP_MOBILE_AUTH_ENABLED=true`, `APP_MOBILE_AUTH_ALLOWED_REDIRECT_URIS=com.wcwdfu.cannect://auth/callback` 설정이 필요하며, 삭제 접수는 `APP_ACCOUNT_DELETION_ENABLED=true`로 별도 활성화합니다. 기존 형식의 세션은 재로그인이 필요합니다.
 
 유료 권리·결제·활성 billing key 또는 본인인증 CI 정책이 미정인 계정은 서버가 삭제를 거절하도록 구현되어 있습니다. 해당 운영 정책과 UGC 신고 처리 담당·절차는 출시 전에 확정해야 합니다. 앱은 접수·완료·결과 불확실 상태를 구분하며, 운영 계정이나 실제 결제 데이터로 삭제를 실행하지 않았습니다.
 
@@ -162,6 +162,12 @@ iOS 플랫폼 어댑터와 Swift 실행부는 구현했지만 **Windows에서 iO
 5. Xcode의 Compile Kotlin 단계가 `:composeApp:embedAndSignAppleFrameworkForXcode`로 공통 프레임워크를 연결합니다.
 
 실제 iPhone 서명은 개인 Apple 계정으로 설정하고 Git에서 제외된 `iosApp/Configuration/Local.xcconfig`에 `TEAM_ID = 개인_Team_ID`를 둡니다. Swift/Kotlin 브리지 컴파일, URL 콜백의 cold/warm launch, Keychain 유지·로그아웃, 이미지 선택·취소·용량 제한과 iPad 공유창을 검증해야 합니다. iOS 아이콘은 아직 템플릿 임시 아이콘입니다.
+
+## 개발 브랜치 운영
+
+기본 브랜치와 개발 통합 기준은 **`develop`**입니다. 기능·수정·리팩터링은 `develop`에서 분기하여 작업하고, 검수와 관련 검증 후 `develop` 대상으로 PR을 열어 스쿼시 통합합니다. 응집도가 다른 병렬 작업은 별도 worktree를 사용합니다.
+
+**`main`은 배포용 브랜치**이며 현재 배포 계획은 없습니다. 배포 승격 요청 시점에만 검증된 `develop` 변경을 반영합니다. GitHub Actions는 빌드·테스트만 수행하며 앱을 스토어에 제출하지 않습니다. 세부 작업 규칙은 [AGENTS.md](AGENTS.md)에 기록합니다.
 
 ## 개인 Git 계정
 
