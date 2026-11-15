@@ -46,6 +46,8 @@ tools/                              로컬 fixture 서버·Android UI 확인 도
 
 기능 추가 후에는 해당 기능의 상태 소유권·API 계약·오류 처리·코드 중복을 함께 검수합니다. 네트워크 계약은 기능별 repository와 파서, 화면 생명주기는 Compose 화면, 인증 상태 변경은 `SessionManager`, 기기 암호화는 플랫폼 저장소가 담당하도록 유지합니다. 리팩터링은 별도 브랜치/worktree에서 진행하고 인증·중복 요청 방지·작성 내용 보존 같은 기존 동작을 회귀 검증합니다.
 
+공통 JSON 접근자는 `core/JsonValues.kt`를 사용하되 기능별 null·기본값 의미는 해당 파서에 남깁니다. 화면의 쓰기 요청은 `core/ui/MutationState`가 중복 실행·취소·오류 상태를 관리하고, 결과 불확실성이나 임시 첨부 정리처럼 기능에 종속된 정책은 기능 안에서 처리합니다. 검색 대화의 조회·폴링·페이지네이션은 `SearchConversationState`, 매매일지 메모와 서버 저장 기준값은 `JournalMemoDraft`가 소유합니다. 언어·테마와 세션 만료 이벤트는 읽기 전용 flow로 노출합니다.
+
 ## Windows에서 실행
 
 1. Android Studio에서 저장소 루트를 엽니다. `androidApp` 폴더만 열지 않습니다.

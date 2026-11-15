@@ -11,9 +11,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.wcwdfu.cannect.core.int
+import com.wcwdfu.cannect.core.items
+import com.wcwdfu.cannect.core.optionalText
+import com.wcwdfu.cannect.core.ui.MutationState
 import com.wcwdfu.cannect.core.ui.tr
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
 
 internal enum class CommunityReportReason(val korean: String, val english: String) {
@@ -41,21 +43,22 @@ internal fun reportCommunityBody(reason: CommunityReportReason, description: Str
 
 internal fun parseCommunityBlocks(value: JsonElement): CommunityBlockPage {
     val data = requireNotNull(value.obj()) { "Invalid block list" }
-    val users = data.elements("items").map { item ->
+    val users = data.items("items").map { item ->
         val entry = requireNotNull(item.obj())
         val user = requireNotNull(entry["user"]?.obj())
-        BlockedCommunityUser(requireNotNull(user.string("id")), user.string("name").orEmpty(), entry.string("createdAt").orEmpty())
+        BlockedCommunityUser(requireNotNull(user.optionalText("id")), user.optionalText("name").orEmpty(), entry.optionalText("createdAt").orEmpty())
     }
-    return CommunityBlockPage(users, data.number("page").coerceAtLeast(1), data.number("totalPages"), data.number("totalItems"))
+    return CommunityBlockPage(users, data.int("page").coerceAtLeast(1), data.int("totalPages"), data.int("totalItems"))
 }
 
 @Composable
 internal fun CommunityReportDialog(repository: CommunityRepository, target: CommunityReportTarget, onDismiss: () -> Unit) {
     var reasonName by rememberSaveable(target) { mutableStateOf(CommunityReportReason.SPAM.name) }
     var description by rememberSaveable(target) { mutableStateOf("") }
-    var saving by remember { mutableStateOf(false) }
+    val mutation = remember { MutationState() }
+    val saving = mutation.running
     var completed by remember { mutableStateOf(false) }
-    var failure by remember { mutableStateOf<Throwable?>(null) }
+    val failure = mutation.failure
     val scope = rememberCoroutineScope()
     AlertDialog(onDismissRequest = { if (!saving) onDismiss() },
         title = { Text(if (completed) tr("신고가 접수되었습니다", "Report received") else tr("콘텐츠 신고", "Report content")) },
@@ -80,15 +83,9 @@ internal fun CommunityReportDialog(repository: CommunityRepository, target: Comm
         confirmButton = {
             TextButton(onClick = {
                 if (completed) onDismiss()
-                else if (!saving) scope.launch {
-                    saving = true
-                    failure = null
-                    try {
-                        repository.report(target, CommunityReportReason.valueOf(reasonName), description)
-                        completed = true
-                    } catch (cancel: CancellationException) { throw cancel }
-                    catch (error: Exception) { failure = error }
-                    finally { saving = false }
+                else mutation.launch(scope) {
+                    repository.report(target, CommunityReportReason.valueOf(reasonName), description)
+                    completed = true
                 }
             }, enabled = !saving) { Text(if (completed) tr("확인", "Done") else if (saving) tr("접수 중…", "Sending…") else tr("신고 접수", "Send report")) }
         },
@@ -97,8 +94,9 @@ internal fun CommunityReportDialog(repository: CommunityRepository, target: Comm
 
 @Composable
 internal fun CommunityBlockDialog(repository: CommunityRepository, target: CommunityBlockTarget, onDismiss: () -> Unit, onBlocked: () -> Unit) {
-    var saving by remember { mutableStateOf(false) }
-    var failure by remember { mutableStateOf<Throwable?>(null) }
+    val mutation = remember { MutationState() }
+    val saving = mutation.running
+    val failure = mutation.failure
     val scope = rememberCoroutineScope()
     AlertDialog(onDismissRequest = { if (!saving) onDismiss() },
         title = { Text(tr("작성자를 차단할까요?", "Block this author?")) },
@@ -109,15 +107,9 @@ internal fun CommunityBlockDialog(repository: CommunityRepository, target: Commu
             }
         },
         confirmButton = { TextButton(onClick = {
-            if (!saving) scope.launch {
-                saving = true
-                failure = null
-                try {
-                    repository.block(target.id)
-                    onBlocked()
-                } catch (cancel: CancellationException) { throw cancel }
-                catch (error: Exception) { failure = error }
-                finally { saving = false }
+            mutation.launch(scope) {
+                repository.block(target.id)
+                onBlocked()
             }
         }, enabled = !saving) { Text(if (saving) tr("차단 중…", "Blocking…") else tr("차단", "Block")) } },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !saving) { Text(tr("취소", "Cancel")) } })

@@ -9,9 +9,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.wcwdfu.cannect.core.ui.AppBackHandler
+import com.wcwdfu.cannect.core.ui.MutationState
 import com.wcwdfu.cannect.core.ui.tr
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
 
 @Composable
 internal fun CommunityBlocks(repository: CommunityRepository, onBack: () -> Unit) {
@@ -19,9 +19,10 @@ internal fun CommunityBlocks(repository: CommunityRepository, onBack: () -> Unit
     var attempt by remember { mutableIntStateOf(0) }
     var data by remember { mutableStateOf<CommunityBlockPage?>(null) }
     var loading by remember { mutableStateOf(true) }
-    var busy by remember { mutableStateOf(false) }
+    val mutation = remember { MutationState() }
+    val busy = mutation.running
     var failure by remember { mutableStateOf<Throwable?>(null) }
-    var mutationFailure by remember { mutableStateOf<Throwable?>(null) }
+    val mutationFailure = mutation.failure
     val scope = rememberCoroutineScope()
     AppBackHandler { if (!busy) onBack() }
     LaunchedEffect(page, attempt) {
@@ -52,16 +53,10 @@ internal fun CommunityBlocks(repository: CommunityRepository, onBack: () -> Unit
                         Text(communityDate(user.createdAt), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     OutlinedButton(onClick = {
-                        if (!busy && !loading) scope.launch {
-                            busy = true
-                            mutationFailure = null
-                            try {
-                                repository.unblock(user.id)
-                                loading = true
-                                if (page > 1 && data?.users?.size == 1) page-- else attempt++
-                            } catch (cancel: CancellationException) { throw cancel }
-                            catch (error: Exception) { mutationFailure = error }
-                            finally { busy = false }
+                        if (!loading) mutation.launch(scope) {
+                            repository.unblock(user.id)
+                            loading = true
+                            if (page > 1 && data?.users?.size == 1) page-- else attempt++
                         }
                     }, enabled = !busy && !loading) { Text(tr("차단 해제", "Unblock")) }
                 }
