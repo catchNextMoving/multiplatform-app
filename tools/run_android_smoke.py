@@ -275,10 +275,17 @@ class Smoke:
         fields = [node for node in self.nodes() if node.get("class") == "android.widget.EditText"]
         if index >= len(fields): raise SmokeFailure("Expected editable field was not visible.")
         self.tap(fields[index])
-        self.adb("shell", "input", "keycombination", "113", "29")
-        self.adb("shell", "input", "keyevent", "67")
+        def focused_field(): return next((node for node in self.nodes() if node.get("class") == "android.widget.EditText" and node.get("focused") == "true"), None)
+        focused = self.wait(focused_field, "Tapped editor did not receive input focus.")
+        existing = focused.get("text", "")
+        if len(existing) > 256 or "\n" in existing: raise SmokeFailure("Smoke replacement expects a short single-line fixture value.")
+        if existing:
+            # ADB Ctrl+A can be consumed before Compose establishes selection; clear deterministic fixture text explicitly.
+            self.adb("shell", "input", "keyevent", "123")
+            self.adb("shell", "input", "keyevent", *(["67"] * len(existing)))
+            self.wait(lambda: (field := focused_field()) is not None and field.get("text", "") == "", "Existing fixture editor value was not fully cleared.")
         if text: self.adb("shell", "input", "text", text.replace(" ", "%s"))
-        self.wait(lambda: any(node.get("class") == "android.widget.EditText" and text in node.get("text", "") for node in self.nodes()), "Text entry was not reflected in the editor.")
+        self.wait(lambda: (field := focused_field()) is not None and field.get("text", "") == text, "Text entry did not exactly match the requested fixture value.")
         self.hide_keyboard()
 
     def snapshot(self, name):
