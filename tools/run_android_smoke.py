@@ -546,7 +546,11 @@ class Smoke:
             return [node for node in self.nodes() if node.get("checkable") == "true" and self.bounds(node)[1] <= label_y <= self.bounds(node)[3]]
         switches = theme_switches()
         if len(switches) != 1: raise SmokeFailure("Expected exactly one checkable control beside Dark mode.")
-        if switches[0].get("content-desc") != "Dark mode": raise SmokeFailure("Dark mode toggle is missing its localized accessibility label.")
+        switch_bounds = self.bounds(switches[0])
+        def labels_switch(node):
+            left, top, right, bottom = self.bounds(node)
+            return node.get("content-desc") == "Dark mode" and switch_bounds[0] <= left <= right <= switch_bounds[2] and switch_bounds[1] <= top <= bottom <= switch_bounds[3]
+        if not any(labels_switch(node) for node in self.last_nodes): raise SmokeFailure("Dark mode toggle is missing its localized accessibility label on itself or within its bounds.")
         checked = switches[0].get("checked")
         self.tap(switches[0])
         self.wait(lambda: any(node.get("checked") != checked for node in theme_switches()), "Theme toggle did not change state.")
