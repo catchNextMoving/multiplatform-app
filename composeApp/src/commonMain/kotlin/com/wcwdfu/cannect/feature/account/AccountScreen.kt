@@ -19,10 +19,9 @@ import com.wcwdfu.cannect.core.AppServices
 import com.wcwdfu.cannect.core.AuthUser
 import com.wcwdfu.cannect.core.ui.AppBackHandler
 import com.wcwdfu.cannect.core.ui.tr
+import com.wcwdfu.cannect.core.ui.MutationState
 import com.wcwdfu.cannect.core.ui.LeaveGuard
 import com.wcwdfu.cannect.core.ui.rememberLeaveNavigation
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
 
 @Composable
 fun AccountScreen(services: AppServices, onBack: () -> Unit) {
@@ -33,14 +32,14 @@ fun AccountScreen(services: AppServices, onBack: () -> Unit) {
     val dark by services.darkTheme.collectAsState()
     val language by services.language.collectAsState()
     val scope = rememberCoroutineScope()
-    var showProfile by remember { mutableStateOf(false) }
-    var showLogout by remember { mutableStateOf(false) }
-    var showEmail by remember(user?.accountId) { mutableStateOf(false) }
-    var localBusy by remember { mutableStateOf(false) }
-    var logoutFailed by remember { mutableStateOf(false) }
+    val identity = user?.accountId ?: user?.email
+    var showProfile by remember(identity) { mutableStateOf(false) }
+    var showLogout by remember(identity) { mutableStateOf(false) }
+    var showEmail by remember(identity) { mutableStateOf(false) }
+    val logout = remember(services.session) { MutationState() }
     var linkFailed by remember { mutableStateOf(false) }
     var copied by remember { mutableStateOf(false) }
-    val busy = localBusy || sessionBusy
+    val busy = logout.running || sessionBusy
 
     AppBackHandler(enabled = !(showProfile && user != null) && !showLogout) { onBack() }
 
@@ -59,10 +58,10 @@ fun AccountScreen(services: AppServices, onBack: () -> Unit) {
                 TextButton(onClick = { services.session.dismissMessage() }) { Text(tr("닫기", "Dismiss")) }
             }
         } }
-        if (logoutFailed) item {
+        if (logout.failure != null) item {
             AccountCard {
                 Text(tr("기기의 로그인 정보는 지웠지만 서버 로그아웃을 확인하지 못했습니다. 네트워크 연결 후 다시 로그인할 수 있습니다.", "Sign-in data was removed from this device, but server sign-out could not be confirmed. You can sign in again when online."))
-                TextButton(onClick = { logoutFailed = false }) { Text(tr("확인", "OK")) }
+                TextButton(onClick = logout::clearFailure) { Text(tr("확인", "OK")) }
             }
         }
         if (deletion != null) item { AccountDeletionSection(services, enabled = !busy) }
@@ -129,16 +128,13 @@ fun AccountScreen(services: AppServices, onBack: () -> Unit) {
         item { Text("CANNECT · Catch Next Trading", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall) }
     }
 
-    if (showProfile && user != null) ProfileDialog(services, user!!, onDismiss = { showProfile = false })
+    if (showProfile && user != null) key(identity) { ProfileDialog(services, user!!, onDismiss = { showProfile = false }) }
     if (showLogout) AlertDialog(
         onDismissRequest = { showLogout = false }, title = { Text(tr("로그아웃할까요?", "Sign out?")) },
         text = { Text(tr("이 기기의 로그인 정보가 지워집니다. 거래 기록과 계정은 유지됩니다.", "Sign-in data will be removed from this device. Your account and trading history remain.")) },
         confirmButton = { TextButton(onClick = {
             showLogout = false
-            scope.launch {
-                localBusy = true
-                try { services.session.logout() } catch (error: CancellationException) { throw error } catch (_: Exception) { logoutFailed = true } finally { localBusy = false }
-            }
+            logout.launch(scope) { services.session.logout() }
         }) { Text(tr("로그아웃", "Sign out")) } },
         dismissButton = { TextButton(onClick = { showLogout = false }) { Text(tr("취소", "Cancel")) } },
     )
@@ -149,8 +145,8 @@ private fun ProfileDialog(services: AppServices, user: AuthUser, onDismiss: () -
     val scope = rememberCoroutineScope()
     var nickname by remember(user.accountId) { mutableStateOf(user.nickname.orEmpty()) }
     var phone by remember(user.accountId) { mutableStateOf(user.phoneNumber.orEmpty()) }
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<Throwable?>(null) }
+    val mutation = remember(services.session) { MutationState() }
+    val busy = mutation.running
     var saved by remember { mutableStateOf(false) }
     val changed = nickname != user.nickname.orEmpty() || phone != user.phoneNumber.orEmpty()
     val nicknameCount = unicodeLength(nickname.trim())
@@ -167,26 +163,22 @@ private fun ProfileDialog(services: AppServices, user: AuthUser, onDismiss: () -
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                OutlinedTextField(value = nickname, onValueChange = { nickname = it.take(60); error = null }, enabled = !busy,
+                OutlinedTextField(value = nickname, onValueChange = { nickname = it.take(60); mutation.clearFailure() }, enabled = !busy,
                     label = { Text(tr("닉네임", "Nickname")) }, singleLine = true, isError = !validNickname,
                     supportingText = { Text("$nicknameCount / 15 · " + tr("변경 후 7일간 다시 변경할 수 없습니다.", "Changes are limited to once every 7 days.")) })
                 user.nicknameChangeAvailableAt?.let { Text(tr("다음 변경 가능 시간", "Next change available") + " · " + it.replace('T', ' ').take(16) + " UTC", style = MaterialTheme.typography.bodySmall) }
-                OutlinedTextField(value = phone, onValueChange = { phone = it.take(40); error = null }, enabled = !busy,
+                OutlinedTextField(value = phone, onValueChange = { phone = it.take(40); mutation.clearFailure() }, enabled = !busy,
                     label = { Text(tr("전화번호 · 선택", "Phone number · optional")) }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), isError = deletingPhone,
                     supportingText = { Text(if (deletingPhone) tr("등록된 전화번호 삭제는 고객지원에 요청해 주세요.", "Contact support to remove an existing phone number.") else tr("국가번호 포함 · 예: +82 10 1234 5678", "Include your country code, e.g. +82 10 1234 5678")) })
-                error?.let { Text(profileError(it), color = MaterialTheme.colorScheme.error) }
+                mutation.failure?.let { Text(profileError(it), color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = { TextButton(enabled = changed && validNickname && !deletingPhone && !busy, onClick = {
-            scope.launch {
-                busy = true
-                error = null
-                try {
-                    services.session.updateProfile(nickname.trim(), phone.trim().takeIf(String::isNotBlank))
-                    saved = true
-                    onDismiss()
-                } catch (failure: CancellationException) { throw failure } catch (failure: Exception) { error = failure } finally { busy = false }
+            mutation.launch(scope) {
+                services.session.updateProfile(nickname.trim(), phone.trim().takeIf(String::isNotBlank))
+                saved = true
+                onDismiss()
             }
         }) { Text(tr("저장", "Save")) } },
         dismissButton = { TextButton(onClick = { dismiss() }, enabled = !busy) { Text(tr("취소", "Cancel")) } },

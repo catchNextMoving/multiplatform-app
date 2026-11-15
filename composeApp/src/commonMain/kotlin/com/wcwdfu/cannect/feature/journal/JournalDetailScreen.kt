@@ -12,12 +12,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.wcwdfu.cannect.core.ui.tr
+import com.wcwdfu.cannect.core.ui.MutationState
 import com.wcwdfu.cannect.core.ui.AppBackHandler
 import com.wcwdfu.cannect.core.ui.LeaveGuard
 import com.wcwdfu.cannect.core.ui.rememberLeaveNavigation
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
 
 @Composable
 internal fun JournalDetailScreen(repository: JournalRepository, id: Long, onBack: () -> Unit) {
@@ -25,36 +24,27 @@ internal fun JournalDetailScreen(repository: JournalRepository, id: Long, onBack
     var detail by remember(id) { mutableStateOf<JournalDetail?>(null) }
     var loading by remember(id) { mutableStateOf(true) }
     var error by remember(id) { mutableStateOf<Throwable?>(null) }
-    var actionError by remember(id) { mutableStateOf<Throwable?>(null) }
-    var busy by remember(id) { mutableStateOf(false) }
-    var actionJob by remember(id) { mutableStateOf<Job?>(null) }
+    val mutation = remember(repository, id) { MutationState() }
+    val busy = mutation.running
     var refresh by remember(id) { mutableIntStateOf(0) }
-    var memo by remember(id) { mutableStateOf("") }
-    var savedMemo by remember(id) { mutableStateOf("") }
-    var message by remember(id) { mutableStateOf(false) }
+    val draft = remember(repository, id) { JournalMemoDraft() }
     var confirmHidden by remember(id) { mutableStateOf(false) }
     val leave = rememberLeaveNavigation()
-    LeaveGuard(enabled = { busy || memo != savedMemo },
+    LeaveGuard(enabled = { busy || draft.changed },
         title = tr("거래 상세에서 나갈까요?", "Leave trade details?"),
         message = if (busy) tr("저장 요청의 응답을 기다리고 있습니다. 이동하면 결과를 다시 확인해야 합니다.", "A save request is still pending. If you leave, check its result when you return.")
         else tr("저장하지 않은 메모가 사라집니다. 이동할까요?", "Your unsaved trade notes will be lost. Continue?"))
     AppBackHandler(enabled = true) { leave(onBack) }
 
-    fun perform(action: suspend () -> Unit) {
-        actionJob = scope.launch {
-            busy = true
-            actionError = null
-            try { action() } catch (failure: CancellationException) { throw failure } catch (failure: Exception) { actionError = failure } finally { busy = false }
-        }
-    }
-    LaunchedEffect(id, refresh) {
+    fun perform(action: suspend () -> Unit) { if (!loading) mutation.launch(scope, action) }
+    LaunchedEffect(repository, id, refresh) {
         loading = true
         error = null
+        val revision = draft.savedRevision
         try {
             val loaded = repository.detail(id)
             detail = loaded
-            if (memo == savedMemo) memo = loaded.episode.memo
-            savedMemo = loaded.episode.memo
+            draft.acceptLoaded(loaded.episode.memo, revision)
         } catch (failure: CancellationException) { throw failure } catch (failure: Exception) { error = failure } finally { loading = false }
     }
 
@@ -65,11 +55,11 @@ internal fun JournalDetailScreen(repository: JournalRepository, id: Long, onBack
         }
         if (busy) item {
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            TextButton(onClick = { actionJob?.cancel(); refresh++ }) { Text(tr("요청 대기 취소", "Stop waiting")) }
+            TextButton(onClick = { mutation.cancel(); refresh++ }) { Text(tr("요청 대기 취소", "Stop waiting")) }
         }
         if (loading) item { LoadingIndicator() }
         error?.let { item { JournalError(it) { refresh++ } } }
-        actionError?.let { item { JournalError(it) { actionError = null } } }
+        mutation.failure?.let { item { JournalError(it, mutation::clearFailure) } }
         detail?.let { loaded ->
             val episode = loaded.episode
             item {
@@ -108,21 +98,20 @@ internal fun JournalDetailScreen(repository: JournalRepository, id: Long, onBack
                 JournalCard {
                     Text(tr("복기 메모", "Trade notes"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     OutlinedTextField(
-                        value = memo,
-                        onValueChange = { memo = it; message = false },
+                        value = draft.text,
+                        onValueChange = draft::edit,
                         enabled = !busy,
                         label = { Text(tr("진입 근거, 배운 점, 다음 계획", "Entry rationale, lessons, next steps")) },
                         modifier = Modifier.fillMaxWidth(), minLines = 5, maxLines = 12,
-                        isError = memo.length > 4000,
-                        supportingText = { Text("${memo.length} / 4000") },
+                        isError = draft.text.length > 4000,
+                        supportingText = { Text("${draft.text.length} / 4000") },
                     )
                     Button(onClick = { perform {
-                        val submitted = memo
+                        val submitted = draft.text
                         repository.memo(id, submitted)
-                        savedMemo = submitted
-                        message = true
-                    } }, enabled = !busy && memo.length <= 4000 && memo != savedMemo, modifier = Modifier.fillMaxWidth()) { Text(tr("메모 저장", "Save notes")) }
-                    if (message) Text(tr("메모를 저장했습니다.", "Notes saved."), color = MaterialTheme.colorScheme.primary)
+                        draft.acceptSaved(submitted)
+                    } }, enabled = !busy && !loading && draft.text.length <= 4000 && draft.changed, modifier = Modifier.fillMaxWidth()) { Text(tr("메모 저장", "Save notes")) }
+                    if (draft.saved) Text(tr("메모를 저장했습니다.", "Notes saved."), color = MaterialTheme.colorScheme.primary)
                 }
             }
             item { Text(tr("체결 타임라인", "Fill timeline"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }

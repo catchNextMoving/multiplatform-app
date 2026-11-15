@@ -1,5 +1,6 @@
 package com.wcwdfu.cannect.feature.journal
 
+import com.wcwdfu.cannect.core.*
 import kotlinx.serialization.json.*
 
 /** Decimal values stay as JSON text: a large position must not lose precision in a Double. */
@@ -8,7 +9,9 @@ internal data class JournalConnection(
     val historyYears: Int, val maxFills: Long, val maxFinancialEvents: Long,
     val storedFills: Long?, val storedFinancialEvents: Long?, val activeSyncId: String?,
     val resumableSyncId: String?, val lastSyncId: String?, val historyStatus: String?, val historyRetryAt: String?,
-)
+) {
+    val latestSyncId: String? get() = activeSyncId ?: resumableSyncId ?: lastSyncId
+}
 
 internal data class JournalSync(
     val id: String, val status: String, val completedWindows: Int, val totalWindows: Int,
@@ -61,39 +64,39 @@ internal object JournalParser {
         val o = value.jsonObject
         val limits = o["limits"] as? JsonObject ?: JsonObject(emptyMap())
         val history = o["historyBackfill"] as? JsonObject
-        return JournalConnection(o.text("status"), o.text("apiKeyFingerprint"), o.optional("lastSyncedAt"), o.text("journalTier"),
+        return JournalConnection(o.text("status"), o.text("apiKeyFingerprint"), o.optionalText("lastSyncedAt"), o.text("journalTier"),
             limits.int("historyYears"), limits.long("maxFills"), limits.long("maxLedgerEvents"),
-            o.optionalLong("storedFills"), o.optionalLong("storedFinancialEvents"), o.optional("activeSyncId"),
-            o.optional("resumableSyncId"), o.optional("lastSyncId"), history?.optional("status"), history?.optional("retryAt"))
+            o.optionalLong("storedFills"), o.optionalLong("storedFinancialEvents"), o.optionalText("activeSyncId"),
+            o.optionalText("resumableSyncId"), o.optionalText("lastSyncId"), history?.optionalText("status"), history?.optionalText("retryAt"))
     }
 
     fun sync(value: JsonElement): JournalSync {
         val o = value.jsonObject
         return JournalSync(o.text("syncId"), o.text("status"), o.int("completedWindows"), o.int("totalWindows"),
-            o.long("importedFills"), o.long("importedLedgerEvents"), o.optional("errorCode"), o.optional("retryAt"))
+            o.long("importedFills"), o.long("importedLedgerEvents"), o.optionalText("errorCode"), o.optionalText("retryAt"))
     }
 
     fun episode(value: JsonElement): JournalEpisode {
         val o = value.jsonObject
-        return JournalEpisode(o.long("id"), o.text("symbol"), o.optional("direction") ?: o.text("positionSide"), o.text("status"),
-            o.optional("openedAt"), o.optional("closedAt"), o.decimal("averageEntryPrice"), o.decimal("averageExitPrice"),
+        return JournalEpisode(o.long("id"), o.text("symbol"), o.optionalText("direction") ?: o.text("positionSide"), o.text("status"),
+            o.optionalText("openedAt"), o.optionalText("closedAt"), o.decimal("averageEntryPrice"), o.decimal("averageExitPrice"),
             o.decimal("entryQuantity"), o.decimal("exitQuantity"), o.int("fillCount"), o.decimal("realizedPnl"),
             o.decimal("commission"), o.decimal("fundingFee"), o.decimal("netPnl"), o.text("pnlAsset"),
-            o.bool("financialsComplete"), o.text("outcome"), o.text("memo"), o.bool("important"), o.bool("hidden"),
+            o.flag("financialsComplete"), o.text("outcome"), o.text("memo"), o.flag("important"), o.flag("hidden"),
             (o["commissionByAsset"] as? JsonObject)?.mapValues { it.value.jsonPrimitive.content } ?: emptyMap())
     }
 
     fun page(value: JsonElement): JournalPage {
         val o = value.jsonObject
-        return JournalPage(o.array("items").map(::episode), o.int("page", 1), o.long("totalPages"), o.long("totalItems"), o.bool("hasPrevious"), o.bool("hasNext"))
+        return JournalPage(o.items("items").map(::episode), o.int("page", 1), o.long("totalPages"), o.long("totalItems"), o.flag("hasPrevious"), o.flag("hasNext"))
     }
 
     fun detail(value: JsonElement): JournalDetail {
         val o = value.jsonObject
-        return JournalDetail(episode(requireNotNull(o["episode"])), o.array("events").map { event ->
+        return JournalDetail(episode(requireNotNull(o["episode"])), o.items("events").map { event ->
             val e = event.jsonObject
             val f = e["fill"] as? JsonObject ?: JsonObject(emptyMap())
-            JournalFill(e.int("sequence"), e.text("type"), f.optional("executedAt"), f.text("side"), f.decimal("price"), f.decimal("quantity"), f.decimal("commission"), f.text("commissionAsset"))
+            JournalFill(e.int("sequence"), e.text("type"), f.optionalText("executedAt"), f.text("side"), f.decimal("price"), f.decimal("quantity"), f.decimal("commission"), f.text("commissionAsset"))
         })
     }
 
@@ -107,15 +110,9 @@ internal object JournalParser {
 
     private fun performance(value: JsonElement?): JournalPerformance? {
         val o = value as? JsonObject ?: return null
-        return JournalPerformance(o.long("tradeCount"), o.long("winningTradeCount"), o.long("losingTradeCount"), o.optional("winRate"), o.long("incompleteFinancialTradeCount"))
+        return JournalPerformance(o.long("tradeCount"), o.long("winningTradeCount"), o.long("losingTradeCount"), o.optionalText("winRate"), o.long("incompleteFinancialTradeCount"))
     }
 }
 
-private fun JsonObject.optional(name: String): String? = (get(name) as? JsonPrimitive)?.contentOrNull
-private fun JsonObject.text(name: String): String = optional(name).orEmpty()
-private fun JsonObject.decimal(name: String): String = optional(name) ?: "—"
-private fun JsonObject.int(name: String, default: Int = 0): Int = optional(name)?.toIntOrNull() ?: default
-private fun JsonObject.long(name: String): Long = optionalLong(name) ?: 0L
-private fun JsonObject.optionalLong(name: String): Long? = optional(name)?.toLongOrNull()
-private fun JsonObject.bool(name: String): Boolean = optional(name)?.toBooleanStrictOrNull() ?: false
-private fun JsonObject.array(name: String): List<JsonElement> = (get(name) as? JsonArray).orEmpty()
+private fun JsonObject.decimal(name: String): String = text(name, "—")
+private fun JsonObject.optionalLong(name: String): Long? = optionalText(name)?.toLongOrNull()
