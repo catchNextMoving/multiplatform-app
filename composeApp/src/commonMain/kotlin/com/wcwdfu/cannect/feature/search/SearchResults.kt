@@ -41,6 +41,13 @@ internal fun SearchPayloadCard(payload: JsonObject, onOpenMarket: (String, Strin
     val results = remember(payload) { parseSearchMatches(payload) }
     var expanded by remember(payload) { mutableStateOf(false) }
     SectionCard {
+        val pattern = remember(payload) { parseInputPattern(payload) }
+        val chart = pattern?.chartLabel.orEmpty()
+        if (chart.isNotBlank()) Text(tr("입력 차트 · $chart", "Input chart · $chart"), style = MaterialTheme.typography.bodySmall)
+        pattern?.source?.let { source ->
+            val label = source.label(english)
+            Text(tr("패턴 출처 · $label", "Pattern source · $label"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+        }
         when (status) {
             "PENDING", "RUNNING" -> {
                 Text(searchStageLabel(payload.text("stage"), english), fontWeight = FontWeight.SemiBold)
@@ -57,9 +64,6 @@ internal fun SearchPayloadCard(payload: JsonObject, onOpenMarket: (String, Strin
             }
             else -> {
                 Text(tr("유사 패턴 ${results.size}개", "${results.size} similar patterns"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                val pattern = payload["inputPattern"].objectValue()
-                val metadata = listOfNotNull(pattern?.text("symbol"), pattern?.text("timeframe")).joinToString(" · ")
-                if (metadata.isNotBlank()) Text(tr("인식한 차트: $metadata", "Detected chart: $metadata"), style = MaterialTheme.typography.bodySmall)
                 if (results.isEmpty()) Text(tr("조건에 맞는 패턴을 찾지 못했어요. 다른 이미지나 검색 조건으로 시도해 보세요.", "No matching patterns found. Try another image or different filters."))
                 results.take(if (expanded) results.size else 4).forEachIndexed { index, result ->
                     if (index > 0) HorizontalDivider()

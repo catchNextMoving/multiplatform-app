@@ -99,6 +99,50 @@ class SearchModelsTest {
     }
 
     @Test
+    fun guestPatternSourcesSurviveTabChangesWithoutBorrowingTheResultExchange() {
+        val labels = mapOf(
+            "database" to ("DB 원본" to "Original DB data"),
+            "database_with_image_tail" to ("DB 원본 + 이미지로 끝 구간 보강" to "DB data with the last segment from the image"),
+            "image_fallback" to ("이미지에서 추출" to "Extracted from the image"),
+        )
+        for ((method, label) in labels) {
+            val response = payload("""{
+                "status":"SUCCEEDED",
+                "inputPattern":{"symbol":"MAGMAUSDT","exchange":null,"timeframe":"1d","extractionMethod":"$method",
+                    "sourceChart":{"sourceType":"image","exchange":null},"points":[1,2,3]},
+                "resultSet":{"results":[{"similarityScore":0.91,
+                    "candidateListing":{"listingId":"A","symbol":"BTCUSDT","exchange":"BINANCE"},
+                    "chartTarget":{"listingId":"A","timeframe":"1h","startTime":100,"endTime":200}}]}
+            }""")
+            val pattern = assertNotNull(parseInputPattern(response))
+            assertEquals("MAGMAUSDT · 1d", pattern.chartLabel)
+            assertNull(pattern.exchange)
+            assertEquals(label.first, pattern.source?.label(false))
+            assertEquals(label.second, pattern.source?.label(true))
+            val saved = serializeGuestResult(response)
+            assertFalse(saved.contains("points"))
+            assertFalse(saved.contains("sourceChart"))
+            val restored = assertNotNull(restoreGuestResult(saved))
+            assertEquals(pattern, parseInputPattern(restored))
+            assertEquals("BINANCE", parseSearchMatches(restored).single().exchange)
+        }
+    }
+
+    @Test
+    fun sourceChartFillsOnlyMissingInputFieldsAndUnknownMethodsStayUnlabelled() {
+        val response = payload("""{"status":"NOT_FOUND","inputPattern":{"symbol":"MAGMAUSDT","exchange":" ",
+            "extractionMethod":"future_method","sourceChart":{"symbol":"OTHER","exchange":"BINANCE","interval":"1d","sourceType":"image"}}}""")
+        val pattern = assertNotNull(parseInputPattern(response))
+        assertEquals("MAGMAUSDT · BINANCE · 1d", pattern.chartLabel)
+        assertNull(pattern.source)
+        val saved = serializeGuestResult(response)
+        assertFalse(saved.contains("future_method"))
+        assertEquals(pattern, parseInputPattern(assertNotNull(restoreGuestResult(saved))))
+        assertNull(parseInputPattern(payload("""{"inputPattern":{"exchange":"BINANCE","dataProvider":"binance"}}"""))?.source)
+        assertNull(parseInputPattern(payload("""{"status":"NOT_FOUND"}""")))
+    }
+
+    @Test
     fun savedResultExcludesLargePatternsImagesAndUnrecognizedFields() {
         val source = buildJsonObject {
             put("status", "NEEDS_INPUT")

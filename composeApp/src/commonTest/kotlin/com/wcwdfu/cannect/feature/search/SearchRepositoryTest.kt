@@ -24,18 +24,31 @@ class SearchRepositoryTest {
         try {
             val repository = SearchRepository(ApiClient(testConfig(), MemoryStore(), client))
             repository.searchGuest(image)
-            repository.searchMember(null, image, "  My pattern  ", true, false)
+            repository.searchMember(null, image, "  BINANCE MAGMAUSDT 1d  ", true, false)
+            repository.searchMember(42, image, "MAGMAUSDT 1d", false, true)
             repository.searchMember(42, image, "", false, true)
-            assertEquals(listOf("/api/v1/public/chart-search", "/api/v1/chat/threads", "/api/v1/chat/threads/42/messages"), uploads.map { it.first })
+            val threads = "/api/v1/chat/threads"
+            assertEquals(listOf("/api/v1/public/chart-search", threads, "$threads/42/messages", "$threads/42/messages"), uploads.map { it.first })
             assertTrue(uploads[0].second.contains("name=image;") || uploads[0].second.contains("name=\"image\";"))
             assertFalse(uploads[0].second.contains("contentJson"))
+            assertFalse(uploads[0].second.contains("exchange", ignoreCase = true))
+            assertFalse(uploads[0].second.contains("symbol", ignoreCase = true))
             val create = uploads[1].second
             assertTrue(create.contains("name=images;") || create.contains("name=\"images\";"))
             assertTrue(create.contains("application/json"))
             assertTrue(create.contains(searchOptions(true, false).toString()))
-            assertTrue(create.contains("My pattern"))
+            assertEquals("BINANCE MAGMAUSDT 1d", contentField(create))
+            assertEquals("MAGMAUSDT 1d", contentField(uploads[2].second))
+            assertFalse(uploads[2].second.contains("BINANCE", ignoreCase = true))
+            assertFalse(uploads[2].second.contains("exchange", ignoreCase = true))
             assertFalse(uploads[2].second.contains("name=title") || uploads[2].second.contains("name=\"title\""))
+            assertNull(contentField(uploads[3].second))
         } finally { client.close() }
+    }
+
+    private fun contentField(body: String): String? {
+        val part = body.split("\r\n--").singleOrNull { Regex("""name="?content"?\r\n""").containsMatchIn(it) } ?: return null
+        return part.substringAfter("\r\n\r\n")
     }
 
     @Test fun threadPaginationRequiresBothCursorPartsAndPreservesServerIds() = runTest {
@@ -102,6 +115,17 @@ class SearchRepositoryTest {
         val updated = applySearchRequestStatus(current, 7, 3, complete)
         assertFalse(updated.first().inProgress)
         assertEquals(other, updated.last())
+    }
+
+    @Test fun pollingAndHistoryKeepTheSameResolvedInputPattern() {
+        val pending = SearchMessage(10, "ASSISTANT", "", Json.parseToJsonElement("""{"requestId":3,"status":"RUNNING"}""").jsonObject, null)
+        val result = """{"requestId":3,"status":"SUCCEEDED","inputPattern":{"symbol":"MAGMAUSDT","exchange":"BINANCE","timeframe":"1d","extractionMethod":"database_with_image_tail"}}"""
+        val state = Json.parseToJsonElement("""{"threadId":7,"requestId":3,"assistantMessageId":10,"assistantContentJson":$result}""").jsonObject
+        val polled = applySearchRequestStatus(listOf(pending), 7, 3, state).single()
+        val history = assertNotNull(parseSearchMessage(Json.parseToJsonElement("""{"id":10,"role":"ASSISTANT","contentJson":$result}""")))
+        val expected = InputPatternSummary("MAGMAUSDT", "BINANCE", "1d", PatternSource.DATABASE_WITH_IMAGE_TAIL)
+        assertEquals(expected, parseInputPattern(assertNotNull(polled.payload)))
+        assertEquals(expected, parseInputPattern(assertNotNull(history.payload)))
     }
 
     @Test fun earlierMessageMergeKeepsOneChronologicalEntryPerId() {

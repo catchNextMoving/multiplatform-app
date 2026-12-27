@@ -387,6 +387,11 @@ class Smoke:
         self.wait_text("chart.png")
         self.wait_text("640 × 360", contains=True)
 
+    def check_guest_result(self):
+        self.find_scroll("Input chart · MAGMAUSDT · 1d")
+        self.find_scroll("Pattern source · DB data with the last segment from the image")
+        self.find_scroll("1 similar patterns")
+
     def guest(self):
         self.require_connected()
         self.seed_photo()
@@ -396,7 +401,7 @@ class Smoke:
         before = self.request_count("POST", "/api/v1/public/chart-search")
         self.click_scroll("Find similar patterns")
         self.request_after("POST", "/api/v1/public/chart-search", before)
-        self.find_scroll("1 similar patterns")
+        self.check_guest_result()
         self.snapshot("guest-search-result")
         self.click_scroll("View matched chart range")
         self.wait_text("Market charts")
@@ -404,7 +409,7 @@ class Smoke:
         self.snapshot("matched-market-range")
         # Returning through the Search tab is the app's explicit return route.
         self.tab("Search")
-        self.find_scroll("1 similar patterns")
+        self.check_guest_result()
         self.snapshot("guest-result-preserved")
 
     def login(self):
