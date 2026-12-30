@@ -20,10 +20,12 @@ internal fun serializeGuestResult(payload: JsonObject?): String {
     val compact = buildJsonObject {
         put("status", payload.text("status"))
         payload.text("errorCode")?.let { put("errorCode", it.take(80)) }
-        val pattern = payload["inputPattern"].objectValue()
+        val pattern = parseInputPattern(payload)
         if (pattern != null) putJsonObject("inputPattern") {
-            pattern.text("symbol")?.let { put("symbol", it.take(128)) }
-            pattern.text("timeframe")?.let { put("timeframe", it.take(32)) }
+            pattern.symbol?.let { put("symbol", it.take(128)) }
+            pattern.exchange?.let { put("exchange", it.take(128)) }
+            pattern.timeframe?.let { put("timeframe", it.take(32)) }
+            pattern.source?.let { put("extractionMethod", it.method) }
         }
         val fields = payload.items("missingFields").ifEmpty { payload.items("missing_fields") }
         put("missingFields", JsonArray(fields.mapNotNull { (it as? JsonPrimitive)?.content?.take(64)?.let(::JsonPrimitive) }.take(10)))
