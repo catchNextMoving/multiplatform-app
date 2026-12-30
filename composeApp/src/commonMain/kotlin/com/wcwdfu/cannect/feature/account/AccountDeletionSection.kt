@@ -25,7 +25,7 @@ internal fun AccountDeletionSection(services: AppServices, enabled: Boolean) {
     val checking by services.session.checkingDeletion.collectAsState()
     val pending by services.session.pendingAuthorization.collectAsState()
     val scope = rememberCoroutineScope()
-    var confirm by remember { mutableStateOf(false) }
+    var confirm by remember(user?.accountId ?: user?.email) { mutableStateOf(false) }
     var forget by remember { mutableStateOf(false) }
     var supportFailed by remember { mutableStateOf(false) }
 

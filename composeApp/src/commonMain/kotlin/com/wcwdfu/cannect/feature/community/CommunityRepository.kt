@@ -4,6 +4,9 @@ import com.wcwdfu.cannect.core.ApiClient
 import com.wcwdfu.cannect.core.ApiException
 import com.wcwdfu.cannect.core.SelectedImage
 import com.wcwdfu.cannect.core.UploadPart
+import com.wcwdfu.cannect.core.optionalText
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.*
 
 internal class CommunityRepository(private val api: ApiClient) {
@@ -13,6 +16,12 @@ internal class CommunityRepository(private val api: ApiClient) {
         val query = mutableMapOf("page" to page.toString(), "size" to "15")
         feed.category?.let { query["category"] = it }
         return parseCommunityPage(api.get("$base/${feed.path}", query), comments = feed.comments)
+    }
+
+    suspend fun detail(id: String): CommunityDetailSnapshot = coroutineScope {
+        val post = async { post(id) }
+        val comments = async { comments(id) }
+        CommunityDetailSnapshot(post.await(), comments.await())
     }
 
     suspend fun post(id: String): CommunityPost = parseCommunityPost(api.get("$base/posts/${safeId(id)}"))
@@ -28,10 +37,10 @@ internal class CommunityRepository(private val api: ApiClient) {
         require(validateCommunityImage(image, emptyList()) == null)
         val response = api.multipart("$base/attachments/images", files = listOf(UploadPart("file", image.name, image.mimeType, image.bytes)))
         val value = requireNotNull(response.obj())
-        val id = requireNotNull(value.string("id"))
+        val id = requireNotNull(value.optionalText("id"))
         require(isCommunityAttachmentId(id))
-        return CommunityAttachment(id, value.string("fileName") ?: image.name, requireNotNull(value.string("url")),
-            (value["size"] as? JsonPrimitive)?.longOrNull ?: image.bytes.size.toLong(), value.string("contentType") ?: image.mimeType)
+        return CommunityAttachment(id, value.optionalText("fileName") ?: image.name, requireNotNull(value.optionalText("url")),
+            (value["size"] as? JsonPrimitive)?.longOrNull ?: image.bytes.size.toLong(), value.optionalText("contentType") ?: image.mimeType)
     }
 
     suspend fun deleteTemporaryImage(id: String) {
@@ -78,3 +87,5 @@ internal class CommunityRepository(private val api: ApiClient) {
         return id
     }
 }
+
+internal data class CommunityDetailSnapshot(val post: CommunityPost, val comments: List<CommunityComment>)

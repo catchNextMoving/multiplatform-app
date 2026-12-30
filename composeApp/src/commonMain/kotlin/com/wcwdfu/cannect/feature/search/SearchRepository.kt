@@ -10,7 +10,7 @@ import kotlinx.serialization.json.put
 internal data class SearchThreadPage(val threads: List<SearchThread>, val nextCursor: Map<String, String>?)
 internal data class SearchMessagePage(val messages: List<SearchMessage>, val nextCursor: Long?)
 
-/** Transport and contract parsing only; the screen owns cancellation, polling and session guards. */
+/** Transport and contract parsing only; conversation state owns polling and the screen owns its lifetime. */
 internal class SearchRepository(private val api: ApiClient) {
     suspend fun guestSession(): JsonObject = api.get("$GUEST/session").objectValue() ?: error("Invalid guest session")
 
@@ -63,4 +63,4 @@ internal fun applySearchRequestStatus(messages: List<SearchMessage>, threadId: L
     return messages.map { if (it.id == state.number("assistantMessageId")) it.copy(payload = payload) else it }
 }
 
-internal fun prependSearchMessages(earlier: List<SearchMessage>, current: List<SearchMessage>): List<SearchMessage> = (earlier + current).distinctBy { it.id }.sortedBy { it.id }
+internal fun prependSearchMessages(earlier: List<SearchMessage>, current: List<SearchMessage>): List<SearchMessage> = (earlier + current).associateBy { it.id }.values.sortedBy { it.id }

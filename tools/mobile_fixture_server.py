@@ -119,7 +119,8 @@ def page(items, query):
 def search_result():
     status = STATE["search"]
     matches = [{"rank": 1, "similarityScore": 0.912, "candidateListing": {"listingId": LISTING["id"], "symbol": "BTCUSDT", "exchange": "BINANCE"}, "chartTarget": {"listingId": LISTING["id"], "timeframe": "1h", "startTime": 1794528000, "endTime": 1794700800}}] if status == "SUCCEEDED" else []
-    return {"requestId": 501, "status": status, "resultSet": {"chartPreviewLimit": 4, "resultCount": len(matches), "results": matches}, "missingFields": ["symbol"] if status == "NEEDS_INPUT" else [], "warnings": []}
+    pattern = {"symbol": "MAGMAUSDT", "exchange": None, "timeframe": "1d", "extractionMethod": "database_with_image_tail"} if matches else None
+    return {"requestId": 501, "status": status, "inputPattern": pattern, "resultSet": {"chartPreviewLimit": 4, "resultCount": len(matches), "results": matches}, "missingFields": ["symbol"] if status == "NEEDS_INPUT" else [], "warnings": []}
 
 
 class Handler(BaseHTTPRequestHandler):

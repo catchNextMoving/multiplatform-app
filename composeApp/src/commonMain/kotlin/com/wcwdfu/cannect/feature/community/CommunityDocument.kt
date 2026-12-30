@@ -11,10 +11,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.wcwdfu.cannect.core.int
+import com.wcwdfu.cannect.core.items
+import com.wcwdfu.cannect.core.optionalText
 import kotlinx.serialization.json.JsonObject
 
 @Composable
@@ -27,7 +30,7 @@ internal fun CommunityDocument(document: JsonObject?, fallback: String, openUrl:
         SelectionContainer {
             Column(Modifier.fillMaxWidth().padding(if (rich) 14.dp else 0.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (document == null) Text(fallback, style = MaterialTheme.typography.bodyLarge)
-                else document.elements("content").forEach { it.obj()?.let { node -> DocumentNode(node, openUrl, renderImage, 0) } }
+                else document.items("content").forEach { it.obj()?.let { node -> DocumentNode(node, openUrl, renderImage, 0) } }
             }
         }
     }
@@ -36,15 +39,15 @@ internal fun CommunityDocument(document: JsonObject?, fallback: String, openUrl:
 @Composable
 private fun DocumentNode(node: JsonObject, openUrl: (String) -> Unit, renderImage: @Composable (JsonObject) -> Unit, depth: Int) {
     if (depth > 20) return
-    val children = node.elements("content").mapNotNull { it.obj() }
-    when (node.string("type")) {
+    val children = node.items("content").mapNotNull { it.obj() }
+    when (node.optionalText("type")) {
         "paragraph", "heading" -> {
-            val textStyle = if (node.string("type") == "heading") when (node["attrs"]?.obj()?.number("level")) {
+            val textStyle = if (node.optionalText("type") == "heading") when (node["attrs"]?.obj()?.int("level")) {
                 1 -> MaterialTheme.typography.headlineMedium
                 2 -> MaterialTheme.typography.headlineSmall
                 else -> MaterialTheme.typography.titleLarge
             } else MaterialTheme.typography.bodyLarge
-            val alignment = when (node["attrs"]?.obj()?.string("textAlign")) {
+            val alignment = when (node["attrs"]?.obj()?.optionalText("textAlign")) {
                 "center" -> TextAlign.Center
                 "right" -> TextAlign.End
                 "justify" -> TextAlign.Justify
@@ -55,7 +58,7 @@ private fun DocumentNode(node: JsonObject, openUrl: (String) -> Unit, renderImag
         "bulletList", "orderedList" -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             children.forEachIndexed { index, child ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(if (node.string("type") == "orderedList") "${index + 1}." else "•")
+                    Text(if (node.optionalText("type") == "orderedList") "${index + 1}." else "•")
                     Column(Modifier.weight(1f)) { DocumentNode(child, openUrl, renderImage, depth + 1) }
                 }
             }
@@ -67,7 +70,7 @@ private fun DocumentNode(node: JsonObject, openUrl: (String) -> Unit, renderImag
         "table" -> Column(Modifier.horizontalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             children.forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(1.dp)) {
-                    row.elements("content").mapNotNull { it.obj() }.forEach { cell ->
+                    row.items("content").mapNotNull { it.obj() }.forEach { cell ->
                         Surface(color = MaterialTheme.colorScheme.surfaceVariant) {
                             Column(Modifier.width(160.dp).padding(10.dp)) { DocumentNode(cell, openUrl, renderImage, depth + 1) }
                         }
@@ -81,9 +84,9 @@ private fun DocumentNode(node: JsonObject, openUrl: (String) -> Unit, renderImag
 }
 
 private fun AnnotatedString.Builder.appendDocumentText(node: JsonObject, openUrl: (String) -> Unit) {
-    if (node.string("type") == "text") {
-        val marks = node.elements("marks").mapNotNull { it.obj() }
-        val types = marks.mapNotNull { it.string("type") }
+    if (node.optionalText("type") == "text") {
+        val marks = node.items("marks").mapNotNull { it.obj() }
+        val types = marks.mapNotNull { it.optionalText("type") }
         val decorations = buildList {
             if ("underline" in types) add(TextDecoration.Underline)
             if ("strike" in types) add(TextDecoration.LineThrough)
@@ -92,21 +95,21 @@ private fun AnnotatedString.Builder.appendDocumentText(node: JsonObject, openUrl
             fontWeight = if ("bold" in types) FontWeight.Bold else null,
             fontStyle = if ("italic" in types) FontStyle.Italic else null,
             textDecoration = if (decorations.isEmpty()) null else TextDecoration.combine(decorations),
-            color = markColor(marks.firstOrNull { it.string("type") == "textColor" }),
-            background = markColor(marks.firstOrNull { it.string("type") == "backgroundColor" }),
-            fontSize = marks.firstOrNull { it.string("type") == "fontSize" }?.get("attrs")?.obj()?.string("size")?.removeSuffix("px")?.toIntOrNull()?.coerceIn(12, 32)?.sp ?: androidx.compose.ui.unit.TextUnit.Unspecified,
+            color = markColor(marks.firstOrNull { it.optionalText("type") == "textColor" }),
+            background = markColor(marks.firstOrNull { it.optionalText("type") == "backgroundColor" }),
+            fontSize = marks.firstOrNull { it.optionalText("type") == "fontSize" }?.get("attrs")?.obj()?.optionalText("size")?.removeSuffix("px")?.toIntOrNull()?.coerceIn(12, 32)?.sp ?: androidx.compose.ui.unit.TextUnit.Unspecified,
         )
-        val url = marks.firstOrNull { it.string("type") == "link" }?.get("attrs")?.obj()?.string("href")
+        val url = marks.firstOrNull { it.optionalText("type") == "link" }?.get("attrs")?.obj()?.optionalText("href")
         withStyle(style) {
             if (url != null && (url.startsWith("https://") || url.startsWith("http://"))) {
-                withLink(LinkAnnotation.Clickable(url, linkInteractionListener = { openUrl(url) })) { append(node.string("text").orEmpty()) }
-            } else append(node.string("text").orEmpty())
+                withLink(LinkAnnotation.Clickable(url, linkInteractionListener = { openUrl(url) })) { append(node.optionalText("text").orEmpty()) }
+            } else append(node.optionalText("text").orEmpty())
         }
-    } else node.elements("content").forEach { it.obj()?.let { child -> appendDocumentText(child, openUrl) } }
+    } else node.items("content").forEach { it.obj()?.let { child -> appendDocumentText(child, openUrl) } }
 }
 
 private fun markColor(mark: JsonObject?): Color {
-    val hex = mark?.get("attrs")?.obj()?.string("color")?.removePrefix("#") ?: return Color.Unspecified
+    val hex = mark?.get("attrs")?.obj()?.optionalText("color")?.removePrefix("#") ?: return Color.Unspecified
     if (hex.length != 6) return Color.Unspecified
     return hex.toLongOrNull(16)?.let { Color(0xFF000000L or it) } ?: Color.Unspecified
 }

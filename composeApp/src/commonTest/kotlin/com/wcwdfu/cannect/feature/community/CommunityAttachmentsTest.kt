@@ -1,5 +1,6 @@
 package com.wcwdfu.cannect.feature.community
 
+import com.wcwdfu.cannect.core.items
 import com.wcwdfu.cannect.core.SelectedImage
 import kotlinx.serialization.json.*
 import kotlin.test.*
@@ -36,7 +37,7 @@ class CommunityAttachmentsTest {
         assertEquals(listOf(first), payload["attachmentIds"]!!.jsonArray.map { it.jsonPrimitive.content })
         val document = payload["contentDocument"]!!.jsonObject
         assertEquals(setOf(first), communityDocumentAttachmentIds(document))
-        assertEquals(original.elements("content")[1], document.elements("content").last())
+        assertEquals(original.items("content")[1], document.items("content").last())
         assertEquals("edited text", communityDocumentPlainText(document))
     }
 

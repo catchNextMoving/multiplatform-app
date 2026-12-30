@@ -1,6 +1,8 @@
 package com.wcwdfu.cannect.feature.community
 
 import com.wcwdfu.cannect.core.SelectedImage
+import com.wcwdfu.cannect.core.items
+import com.wcwdfu.cannect.core.optionalText
 import kotlinx.serialization.json.*
 
 internal const val COMMUNITY_IMAGE_MAX_BYTES = 8L * 1024 * 1024
@@ -27,25 +29,25 @@ internal fun validateCommunityImage(image: SelectedImage, attachments: List<Comm
 
 /** Editing is limited to unformatted paragraphs followed by images; interleaved or rich content stays on the web. */
 internal fun isEditableCommunityDocument(document: JsonObject?, attachments: List<CommunityAttachment>): Boolean {
-    if (document == null || document.string("type") != "doc" || document["content"] !is JsonArray) return false
+    if (document == null || document.optionalText("type") != "doc" || document["content"] !is JsonArray) return false
     var sawImage = false
     val referenced = mutableListOf<String>()
-    for (element in document.elements("content")) {
+    for (element in document.items("content")) {
         val node = element.obj() ?: return false
-        when (node.string("type")) {
+        when (node.optionalText("type")) {
             "paragraph" -> {
                 if (sawImage || node["attrs"]?.obj()?.isNotEmpty() == true) return false
                 if (node["content"] != null && node["content"] !is JsonArray) return false
-                if (node.elements("content").any { child ->
+                if (node.items("content").any { child ->
                     val text = child.obj()
-                    text == null || text.string("type") != "text" || text.string("text") == null || text.elements("marks").isNotEmpty() || text["attrs"]?.obj()?.isNotEmpty() == true
+                    text == null || text.optionalText("type") != "text" || text.optionalText("text") == null || text.items("marks").isNotEmpty() || text["attrs"]?.obj()?.isNotEmpty() == true
                 }) return false
             }
             "image" -> {
                 sawImage = true
                 val attrs = node["attrs"]?.obj() ?: return false
-                val id = attrs.string("attachmentId") ?: return false
-                if (attrs.keys.any { it !in setOf("attachmentId", "alt", "title", "width", "height") } || node.elements("content").isNotEmpty()) return false
+                val id = attrs.optionalText("attachmentId") ?: return false
+                if (attrs.keys.any { it !in setOf("attachmentId", "alt", "title", "width", "height") } || node.items("content").isNotEmpty()) return false
                 referenced.add(id)
             }
             else -> return false
@@ -55,12 +57,12 @@ internal fun isEditableCommunityDocument(document: JsonObject?, attachments: Lis
 }
 
 internal fun editableCommunityDocument(text: String, attachments: List<CommunityAttachment>, original: JsonObject?): JsonObject {
-    val originalImages = original?.elements("content").orEmpty().mapNotNull { it.obj() }
-        .filter { it.string("type") == "image" }.associateBy { it["attrs"]?.obj()?.string("attachmentId") }
+    val originalImages = original?.items("content").orEmpty().mapNotNull { it.obj() }
+        .filter { it.optionalText("type") == "image" }.associateBy { it["attrs"]?.obj()?.optionalText("attachmentId") }
     return buildJsonObject {
         put("type", "doc")
         putJsonArray("content") {
-            plainCommunityDocument(text).elements("content").forEach { add(it) }
+            plainCommunityDocument(text).items("content").forEach { add(it) }
             attachments.forEach { attachment ->
                 add(originalImages[attachment.id] ?: buildJsonObject {
                     put("type", "image")

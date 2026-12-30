@@ -10,16 +10,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.wcwdfu.cannect.core.AppServices
 import com.wcwdfu.cannect.core.ApiException
-import com.wcwdfu.cannect.core.ui.tr
-import com.wcwdfu.cannect.core.ui.LocalLanguage
+import com.wcwdfu.cannect.core.AppServices
+import com.wcwdfu.cannect.core.optionalText
 import com.wcwdfu.cannect.core.ui.AppBackHandler
+import com.wcwdfu.cannect.core.ui.LocalLanguage
+import com.wcwdfu.cannect.core.ui.MutationState
 import com.wcwdfu.cannect.core.ui.RemoteImage
+import com.wcwdfu.cannect.core.ui.tr
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.launch
 
 @Composable
 internal fun CommunityDetail(repository: CommunityRepository, services: AppServices, id: String, onLogin: () -> Unit, onBack: () -> Unit) {
@@ -27,9 +26,10 @@ internal fun CommunityDetail(repository: CommunityRepository, services: AppServi
     var post by remember { mutableStateOf<CommunityPost?>(null) }
     var comments by remember { mutableStateOf(emptyList<CommunityComment>()) }
     var failure by remember { mutableStateOf<Throwable?>(null) }
-    var mutationFailure by remember { mutableStateOf<Throwable?>(null) }
+    val mutation = remember { MutationState() }
+    val mutationFailure = mutation.failure
     var loading by remember { mutableStateOf(true) }
-    var busy by remember { mutableStateOf(false) }
+    val busy = mutation.running
     var attempt by remember { mutableIntStateOf(0) }
     var editing by remember { mutableStateOf(false) }
     var commentDialog by remember { mutableStateOf<CommentDraft?>(null) }
@@ -43,12 +43,9 @@ internal fun CommunityDetail(repository: CommunityRepository, services: AppServi
         loading = true
         failure = null
         try {
-            coroutineScope {
-                val loadedPost = async { repository.post(id) }
-                val loadedComments = async { repository.comments(id) }
-                post = loadedPost.await()
-                comments = loadedComments.await()
-            }
+            val detail = repository.detail(id)
+            post = detail.post
+            comments = detail.comments
         } catch (cancel: CancellationException) { throw cancel }
         catch (error: Exception) {
             failure = error
@@ -65,17 +62,11 @@ internal fun CommunityDetail(repository: CommunityRepository, services: AppServi
             onLogin()
             return
         }
-        scope.launch {
-            busy = true
-            mutationFailure = null
-            try {
-                action()
-                after()
-                loading = true
-                attempt++
-            } catch (cancel: CancellationException) { throw cancel }
-            catch (error: Exception) { mutationFailure = error }
-            finally { busy = false }
+        mutation.launch(scope) {
+            action()
+            after()
+            loading = true
+            attempt++
         }
     }
     fun openUrl(raw: String) {
@@ -115,8 +106,8 @@ internal fun CommunityDetail(repository: CommunityRepository, services: AppServi
             }
             item {
                 CommunityDocument(current.localizedDocument(english), current.localizedText(english), ::openUrl) { attributes ->
-                    val attachment = current.attachments.firstOrNull { it.id == attributes.string("attachmentId") }
-                    if (attachment != null) CommunityAttachmentImage(attachment, services, attributes.string("alt"), ::openUrl)
+                    val attachment = current.attachments.firstOrNull { it.id == attributes.optionalText("attachmentId") }
+                    if (attachment != null) CommunityAttachmentImage(attachment, services, attributes.optionalText("alt"), ::openUrl)
                     else Text(tr("첨부 이미지를 찾을 수 없습니다.", "This attached image is unavailable."), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }

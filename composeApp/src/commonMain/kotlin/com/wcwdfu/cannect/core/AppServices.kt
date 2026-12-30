@@ -7,6 +7,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlin.time.Clock
 
 data class ApiConfig(
@@ -50,23 +51,28 @@ class AppServices(val config: ApiConfig, val platform: PlatformServices, client:
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     val api = ApiClient(config, platform.store, client)
     val session = SessionManager(api, platform, config, scope)
-    val language = MutableStateFlow(platform.store.getString("language") ?: "ko")
-    val darkTheme = MutableStateFlow(platform.store.getString("theme") != "light")
+    private val mutableLanguage = MutableStateFlow(normalizeLanguage(platform.store.getString("language")))
+    val language: StateFlow<String> = mutableLanguage.asStateFlow()
+    private val mutableDarkTheme = MutableStateFlow(platform.store.getString("theme") != "light")
+    val darkTheme: StateFlow<Boolean> = mutableDarkTheme.asStateFlow()
 
     fun setLanguage(value: String) {
-        language.value = if (value == "en") "en" else "ko"
-        platform.store.putString("language", language.value)
+        val normalized = normalizeLanguage(value)
+        platform.store.putString("language", normalized)
+        mutableLanguage.value = normalized
     }
 
     fun setDarkTheme(value: Boolean) {
-        darkTheme.value = value
         platform.store.putString("theme", if (value) "dark" else "light")
+        mutableDarkTheme.value = value
     }
 
     fun close() {
         scope.cancel()
         api.close()
     }
+
+    private fun normalizeLanguage(value: String?): String = if (value == "en") "en" else "ko"
 }
 
 fun nowMillis(): Long = Clock.System.now().toEpochMilliseconds()

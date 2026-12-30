@@ -43,6 +43,30 @@ internal fun JsonObject.number(key: String): Long? = (this[key] as? JsonPrimitiv
 internal fun JsonObject.decimal(key: String): Double? = (this[key] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() }
 internal fun JsonObject.items(key: String): List<JsonElement> = (this[key] as? JsonArray)?.toList().orEmpty()
 
+internal enum class PatternSource(val method: String, private val ko: String, private val en: String) {
+    DATABASE("database", "DB 원본", "Original DB data"),
+    DATABASE_WITH_IMAGE_TAIL("database_with_image_tail", "DB 원본 + 이미지로 끝 구간 보강", "DB data with the last segment from the image"),
+    IMAGE_FALLBACK("image_fallback", "이미지에서 추출", "Extracted from the image");
+
+    fun label(english: Boolean): String = if (english) en else ko
+}
+
+internal data class InputPatternSummary(val symbol: String?, val exchange: String?, val timeframe: String?, val source: PatternSource?) {
+    val chartLabel: String get() = listOfNotNull(symbol, exchange, timeframe).joinToString(" · ")
+}
+
+internal fun parseInputPattern(payload: JsonObject): InputPatternSummary? {
+    val pattern = payload["inputPattern"].objectValue() ?: return null
+    val chart = pattern["sourceChart"].objectValue()
+    val method = pattern.text("extractionMethod")
+    return InputPatternSummary(
+        symbol = pattern.text("symbol") ?: chart?.text("symbol"),
+        exchange = pattern.text("exchange") ?: chart?.text("exchange"),
+        timeframe = pattern.text("timeframe") ?: chart?.text("interval"),
+        source = PatternSource.entries.firstOrNull { it.method == method },
+    )
+}
+
 internal fun parseSearchMatches(payload: JsonObject): List<SearchMatch> {
     val resultSet = payload["resultSet"].objectValue() ?: payload["searchResults"].objectValue() ?: payload
     return resultSet.items("results").mapNotNull { raw ->

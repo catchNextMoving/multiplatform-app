@@ -11,6 +11,33 @@ import kotlin.test.*
 
 class AppServicesLifecycleTest {
     @Test
+    fun preferencesPublishOnlyPersistedValuesAndNormalizeUnsupportedLanguage() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = FailingPreferenceStore()
+        store.putString("language", "unsupported")
+        val client = mockClient { respond("{}") }
+        val services = AppServices(testConfig(), LifecyclePlatform(store), client)
+        try {
+            assertEquals("ko", services.language.value)
+            services.setLanguage("en")
+            services.setDarkTheme(false)
+            assertEquals("en", services.language.value)
+            assertEquals("en", store.getString("language"))
+            assertFalse(services.darkTheme.value)
+            assertEquals("light", store.getString("theme"))
+            store.failWrites = true
+            assertFailsWith<IllegalStateException> { services.setLanguage("ko") }
+            assertFailsWith<IllegalStateException> { services.setDarkTheme(true) }
+            assertEquals("en", services.language.value)
+            assertFalse(services.darkTheme.value)
+        } finally {
+            services.close()
+            client.close()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
     fun disposedOwnerStopsCallbackCollectorsAndRejectsFurtherRequests() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         var calls = 0
@@ -63,8 +90,7 @@ class AppServicesLifecycleTest {
     }
 }
 
-private class LifecyclePlatform : PlatformServices {
-    override val store = MemoryStore()
+private class LifecyclePlatform(override val store: KeyValueStore = MemoryStore()) : PlatformServices {
     override val authCallbacks = MutableStateFlow<String?>(null)
     override suspend fun pickImage(): SelectedImage? = null
     override fun openUrl(url: String): Boolean = true
@@ -72,4 +98,14 @@ private class LifecyclePlatform : PlatformServices {
     override fun shareText(text: String) {}
     override fun createLoginProof(): LoginProof = LoginProof("lifecycle-verifier", "lifecycle-challenge", "lifecycle-state")
     override fun consumeAuthCallback() { authCallbacks.value = null }
+}
+
+private class FailingPreferenceStore : KeyValueStore {
+    private val values = MemoryStore()
+    var failWrites = false
+    override fun getString(key: String): String? = values.getString(key)
+    override fun putString(key: String, value: String?) {
+        check(!failWrites) { "Storage unavailable" }
+        values.putString(key, value)
+    }
 }

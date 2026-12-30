@@ -1,9 +1,23 @@
 package com.wcwdfu.cannect.feature.journal
 
 import com.wcwdfu.cannect.core.ApiClient
+import com.wcwdfu.cannect.core.ApiException
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.*
 
 internal class JournalRepository(private val api: ApiClient) {
+    suspend fun connectionOrNull(): JournalConnection? = try { connection() } catch (error: ApiException) {
+        if (error.code != "TRADING_CONNECTION_NOT_FOUND") throw error
+        null
+    }
+
+    suspend fun latestSync(connection: JournalConnection, previous: JournalSync?): JournalSync? {
+        val jobId = connection.latestSyncId ?: return null
+        return try { syncStatus(jobId) }
+        catch (cancel: CancellationException) { throw cancel }
+        catch (_: Exception) { previous?.takeIf { it.id == jobId } }
+    }
+
     suspend fun connection(): JournalConnection = JournalParser.connection(api.get("$ROOT/connection"))
     suspend fun connect(key: String, secret: String): JournalConnection = JournalParser.connection(api.post("$ROOT/connection", buildJsonObject {
         put("apiKey", key.trim())

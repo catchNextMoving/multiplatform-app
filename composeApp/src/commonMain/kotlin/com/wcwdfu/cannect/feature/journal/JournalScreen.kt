@@ -21,10 +21,9 @@ import androidx.compose.ui.unit.dp
 import com.wcwdfu.cannect.core.ApiException
 import com.wcwdfu.cannect.core.AppServices
 import com.wcwdfu.cannect.core.ui.tr
+import com.wcwdfu.cannect.core.ui.MutationState
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlin.time.Clock
 
 @Composable
@@ -61,11 +60,12 @@ private fun JournalContent(services: AppServices) {
     val scope = rememberCoroutineScope()
     var connection by remember { mutableStateOf<JournalConnection?>(null) }
     var connectionLoaded by remember { mutableStateOf(false) }
+    var connectionRevision by remember { mutableLongStateOf(0L) }
     var connectionError by remember { mutableStateOf<Throwable?>(null) }
-    var actionError by remember { mutableStateOf<Throwable?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
-    var busy by remember { mutableStateOf(false) }
-    var actionJob by remember { mutableStateOf<Job?>(null) }
+    val mutation = remember(repository) { MutationState() }
+    val busy = mutation.running
+    var pollingError by remember(repository) { mutableStateOf<Throwable?>(null) }
     var showConnect by remember { mutableStateOf(false) }
     var showDisconnect by remember { mutableStateOf(false) }
     var selectedId by remember { mutableStateOf<Long?>(null) }
@@ -86,23 +86,27 @@ private fun JournalContent(services: AppServices) {
         page = 1
     }
     fun perform(action: suspend () -> Unit) {
-        actionJob = scope.launch {
-            busy = true
-            actionError = null
-            try { action() } catch (error: CancellationException) { throw error } catch (error: Exception) { actionError = error } finally { busy = false }
-        }
+        if (mutation.running) return
+        connectionRevision++
+        pollingError = null
+        mutation.launch(scope, action)
     }
 
     LaunchedEffect(repository, refresh) {
         connectionError = null
+        val revision = connectionRevision
         try {
-            connection = repository.connection()
-            val jobId = connection?.activeSyncId ?: connection?.resumableSyncId ?: connection?.lastSyncId
-            if (jobId != null) {
-                try { sync = repository.syncStatus(jobId) } catch (error: CancellationException) { throw error } catch (_: Exception) { /* The connection remains usable if its previous job is unavailable. */ }
+            val loaded = repository.connectionOrNull()
+            if (revision != connectionRevision) return@LaunchedEffect
+            connection = loaded
+            connectionLoaded = true
+            sync = sync?.takeIf { it.id == loaded?.latestSyncId }
+            if (loaded != null) {
+                val updated = repository.latestSync(loaded, sync)
+                if (revision == connectionRevision) sync = updated
             }
         } catch (error: CancellationException) { throw error } catch (error: Exception) {
-            if (error is ApiException && error.code == "TRADING_CONNECTION_NOT_FOUND") connection = null else connectionError = error
+            if (revision == connectionRevision) connectionError = error
         } finally { connectionLoaded = true }
     }
 
@@ -123,20 +127,22 @@ private fun JournalContent(services: AppServices) {
         } catch (error: CancellationException) { throw error } catch (error: Exception) { summaryError = error } finally { summaryLoading = false }
     }
 
-    LaunchedEffect(sync?.id, sync?.status, selectedId) {
+    LaunchedEffect(sync?.id, sync?.status, selectedId, connectionRevision, busy) {
         val current = sync ?: return@LaunchedEffect
-        if (!current.running || selectedId != null) return@LaunchedEffect
+        if (!current.running || selectedId != null || busy) return@LaunchedEffect
+        val revision = connectionRevision
         while (true) {
             delay(if (current.status == "WAITING_RATE_LIMIT") 30_000 else 5_000)
             try {
                 val updated = repository.syncStatus(current.id)
+                if (revision != connectionRevision) return@LaunchedEffect
                 sync = updated
                 if (!updated.running) {
                     refresh++
                     break
                 }
             } catch (error: CancellationException) { throw error } catch (error: Exception) {
-                actionError = error
+                if (revision == connectionRevision) pollingError = error
                 break
             }
         }
@@ -157,12 +163,12 @@ private fun JournalContent(services: AppServices) {
         }
         if (busy) item {
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            TextButton(onClick = { actionJob?.cancel(); refresh++ }) { Text(tr("요청 대기 취소", "Stop waiting")) }
+            TextButton(onClick = { mutation.cancel(); refresh++ }) { Text(tr("요청 대기 취소", "Stop waiting")) }
             Text(tr("대기를 취소해도 서버에서 시작된 동기화는 계속될 수 있습니다.", "A sync already started on the server may continue."), style = MaterialTheme.typography.bodySmall)
         }
         if (!connectionLoaded) item { LoadingIndicator() }
         connectionError?.let { error -> item { JournalError(error) { refresh++ } } }
-        actionError?.let { error -> item { JournalError(error) { actionError = null; refresh++ } } }
+        (mutation.failure ?: pollingError)?.let { error -> item { JournalError(error) { mutation.clearFailure(); pollingError = null; refresh++ } } }
         if (connectionLoaded && connectionError == null && connection == null) item {
             JournalCard {
                 Text(tr("첫 거래 기록을 연결하세요", "Connect your trading history"), style = MaterialTheme.typography.titleLarge)
@@ -181,7 +187,7 @@ private fun JournalContent(services: AppServices) {
                     Text("${connected.tier} · ${connected.historyYears}" + tr("년 보관", " years of history"), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (connected.storedFills != null) Text(tr("체결", "Fills") + " ${connected.storedFills} / ${connected.maxFills} · " + tr("금융 이벤트", "Financial events") + " ${connected.storedFinancialEvents ?: 0} / ${connected.maxFinancialEvents}", style = MaterialTheme.typography.bodySmall)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { perform { sync = repository.sync() } }, enabled = !busy && sync?.running != true && connected.status == "ACTIVE") { Text(tr("동기화", "Sync now")) }
+                        Button(onClick = { perform { sync = repository.sync() } }, enabled = !busy && connected.activeSyncId == null && sync?.running != true && connected.status == "ACTIVE") { Text(tr("동기화", "Sync now")) }
                         OutlinedButton(onClick = { showConnect = true }, enabled = !busy) { Text(tr("키 변경", "Change key")) }
                     }
                     TextButton(onClick = { showDisconnect = true }, enabled = !busy && connected.status == "ACTIVE") { Text(tr("연결 해제", "Disconnect")) }
@@ -196,7 +202,7 @@ private fun JournalContent(services: AppServices) {
                     job.errorCode?.let { Text(syncErrorLabel(it), color = MaterialTheme.colorScheme.error) }
                     job.retryAt?.let { Text(tr("재시도 가능 시간", "Retry available") + " · " + displayTime(it)) }
                     if (job.status == "WAITING_QUOTA" || job.status == "PARTIALLY_COMPLETED" || connected.historyStatus != null) Text(tr("과거 내역은 거래소 제한에 따라 나누어 가져올 수 있습니다.", "Historical imports may pause when exchange limits are reached."), style = MaterialTheme.typography.bodySmall)
-                    if (connected.historyStatus in setOf("WAITING_QUOTA", "PARTIALLY_COMPLETED", "FAILED")) TextButton(onClick = { perform { sync = repository.sync(history = true) } }, enabled = !busy && !job.running) { Text(tr("과거 내역 다시 가져오기", "Retry historical import")) }
+                    if (connected.historyStatus in setOf("WAITING_QUOTA", "PARTIALLY_COMPLETED", "FAILED")) TextButton(onClick = { perform { sync = repository.sync(history = true) } }, enabled = !busy && connected.activeSyncId == null && !job.running) { Text(tr("과거 내역 다시 가져오기", "Retry historical import")) }
                 }
             } }
             item {
